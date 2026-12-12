@@ -7,8 +7,8 @@ export function timeline(s: ui.Screen) {
     if (feed[i]) s.select(feed[i]);
   };
   // Fit whole rows between the header and the inset screen edges.
-  const viewport = enclosure.height - 98;
-  const rowHeight = viewport / Math.round(viewport / 68);
+  const viewport = enclosure.height - 106;
+  const rowHeight = viewport / Math.floor(viewport / 69);
 
   function historyItem(item: Message) {
     const current = item === s.selected;
@@ -32,10 +32,11 @@ export function timeline(s: ui.Screen) {
           height: rowHeight - 2,
           justify: "center",
           padding: [0, 12, 0, 10],
-          gap: 3,
-          radius: 16,
+          gap: 4,
+          radius: 12,
           background: current ? "#333336" : ui.well.background,
           hover: { background: current ? "#333336" : "#232325" },
+          pressed: { background: "#3D3D41" },
         },
         ui.row(
           { gap: 6, fillWidth: true },
@@ -79,12 +80,12 @@ export function timeline(s: ui.Screen) {
         "close-history",
         s.toggleArchive,
         { width: 32, height: 32, radius: 17, label: s.dialAction, tooltip: s.dialAction },
-        ui.text("×", { fontSize: 20 }),
+        ui.h("Icon", { name: "ri:close-line", width: 17, height: 17, textColor: "#FFFFFF" }),
       ),
     ),
     ui.h(
       "Column",
-      { ...ui.well, radius: 24, padding: 7, fillWidth: true, grow: 1, minHeight: 0 },
+      { ...ui.well, radius: 21, padding: 7, fillWidth: true, grow: 1, minHeight: 0 },
       ui.h(
         "List",
         {
@@ -110,11 +111,17 @@ export function timeline(s: ui.Screen) {
                 key: "older",
                 height: 40,
                 fillWidth: true,
-                radius: 16,
+                radius: 12,
                 ...ui.center,
-                hover: { background: "#232325" },
+                label: s.olderLabel,
                 disabled: loading,
-                onClick: s.older,
+                ...(!loading && {
+                  cursor: "pointer",
+                  hover: { background: "#232325" },
+                  pressed: { background: "#3D3D41" },
+                  focusVisible: { background: "#333336" },
+                  onClick: s.older,
+                }),
               },
               ui.text(s.olderLabel, { textColor: ui.muted, fontSize: 12 }),
             ),

@@ -253,8 +253,13 @@ test("only a user click copies the exact Bark copy value and marks the message r
   );
   await app.event("inboxchange");
   assert.equal(write.mock.calls.length, 0);
+  write.mockRejectedValueOnce(new Error("Denied"));
   await click("file-copy-line");
-  assert.equal(await write.mock.calls[0][0][0]["text/plain"].text(), " 007 ");
+  assert.deepEqual(host.toast.mock.calls, [["复制失败"]]);
+  assert.equal(app.render().tray.title, "3");
+  await click("file-copy-line");
+  assert.deepEqual(host.toast.mock.calls, [["复制失败"], ["已复制"]]);
+  assert.equal(await write.mock.calls[1][0][0]["text/plain"].text(), " 007 ");
   assert.equal(app.render().tray.title, "2");
 });
 
@@ -479,4 +484,52 @@ test("an unbound host without subscription details still offers inbox setup", as
   await app.event("subscription");
   assert.ok(find(app.render().panel, "bind"));
   assert.equal(app.render().tray.error, undefined);
+});
+
+test("a code tap copies only digits while the copy key keeps the sender's text", async () => {
+  const copied: string[] = [];
+  vi.stubGlobal("navigator", {
+    clipboard: {
+      write: async (items: Record<string, Blob>[]) => {
+        copied.push(await items[0]["text/plain"].text());
+      },
+    },
+  });
+  vi.stubGlobal(
+    "ClipboardItem",
+    class {
+      constructor(items: Record<string, Blob>) {
+        return items;
+      }
+    },
+  );
+  const { app, host, list, click } = await setup();
+  list.unshift(entry(3));
+  host.inbox.read.mockResolvedValueOnce(
+    new TextEncoder().encode(
+      JSON.stringify({
+        title: "登录验证码",
+        body: "验证码：004829，5 分钟内有效",
+        copy: "original",
+        level: "critical",
+      }),
+    ),
+  );
+  await app.event("inboxchange");
+  const before = app.render();
+  assert.ok(find(before.notch!.expanded, "code-main:3"));
+  assert.match(JSON.stringify(before.panel), /5 分钟内有效/);
+  assert.doesNotMatch(JSON.stringify(before.panel), /验证码：004829/);
+  assert.equal(before.tray.title, "3");
+  await click("code-main:3");
+  assert.equal(app.render().tray.title, "2");
+  await click("file-copy-line");
+  assert.deepEqual(copied, ["004829", "original"]);
+});
+
+test("repeated refresh clicks share a single inbox load", async () => {
+  const { host, click } = await setup();
+  host.caniuse.mockClear();
+  await Promise.all([click("refresh-line"), click("refresh-line")]);
+  assert.equal(host.caniuse.mock.calls.length, 1);
 });

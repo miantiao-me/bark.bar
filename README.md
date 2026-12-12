@@ -4,7 +4,7 @@
 
 Send build results, service alerts and home notifications to [Metrix.Bar](https://metrix.bar/). Check the unread count in your menu bar, open the most urgent unread message first, or click the dial to browse your history alongside the full message.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/en-history-dark.webp"><img src="docs/en-history-light.webp" width="756" alt="A deployment selected in the timeline with a Markdown list of regions and build time on the left"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/en-history-dark.webp"><img src="docs/en-history-light.webp" width="756" alt="The timeline on the right and a selected notification with a copyable code on the left"></picture>
 
 ## Receive your first notification
 
@@ -41,9 +41,9 @@ Turn off **System notifications** in Bark's dashboard settings to hide previews 
 
 Press **Cmd/Ctrl + R** to refresh. When a message is selected, **Cmd/Ctrl + Y** switches between the pager and history.
 
-| Grouped messages                                                                                                                                                                                                                    | Expanded notch                                                                                                  |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/en-panel-dark.webp"><img src="docs/en-panel-light.webp" width="400" alt="Nine unread messages on the dial and a red light beside the Singapore alert"></picture> | <img src="docs/en-notch-dark.webp" width="488" alt="The latest latency reading and a copy button in the notch"> |
+| Grouped messages                                                                                                                                                                                                                | Expanded notch                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/en-panel-dark.webp"><img src="docs/en-panel-light.webp" width="400" alt="Three unread messages on the dial and a red light for an urgent message"></picture> | <img src="docs/en-notch-dark.webp" width="488" alt="A notification and a copyable code in the notch"> |
 
 - **Find a message.** Click the dial to see the newest messages first. Select a row to read the full message on the left. Scroll within the message for more. Press a group key to filter, **All** to clear the filter, or **×** to close the list. The white key shows the current group.
 - **Page through messages.** The left arrow moves to a newer message and the right arrow to an older one. They follow the visible list. With the list closed, they stay in the current group.

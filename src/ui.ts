@@ -11,7 +11,7 @@ export const row = (props: Props, ...children: unknown[]) =>
 export const text = (value: string, props: Props = {}) =>
   h("Text", {
     text: value,
-    textColor: "#FAFAFA",
+    textColor: "#FFFFFF",
     fontSize: 13,
     singleLine: true,
     minWidth: 0,
@@ -19,7 +19,7 @@ export const text = (value: string, props: Props = {}) =>
     ...props,
   });
 
-export const muted = "#B1B1B6";
+export const muted = "#B6B6BB";
 export const scrollFade = {
   angle: 180,
   stops: [
@@ -31,68 +31,68 @@ export const scrollFade = {
 };
 export const scrollbarStyle = { trackWidth: 6, thumbWidth: 3, radius: 2, thumb: "#FFFFFF50" };
 export const mono = { font: "monospace", fontSize: 11, textColor: muted, shrink: 0 };
-export const gradient = (from: string, to: string, angle = 180) => ({ from, to, angle });
 export const spacer = () => h("Spacer", {});
-export const well = {
-  background: "#070708",
-  borderWidth: 1,
-  borderLinearGradient: gradient("#070708", "#515154"),
-  insetShadow: [0, 2, 4, 0, "#000000CC"],
-};
+export const well = { background: "#000000" };
 export const center = { alignItems: "center", justify: "center" };
-export const keycap = {
+const keySurface = {
   borderWidth: 1,
-  borderLinearGradient: gradient("#59595C", "#1D1D1F"),
-  linearGradient: gradient("#39393C", "#242426"),
-  shadow: [0, 2, 3, 0, "#000000D0"],
+  borderColor: "#00000000",
+  background: "#2A2A2D",
+};
+export const keycap = {
+  ...keySurface,
   cursor: "pointer",
-  hover: { linearGradient: gradient("#505054", "#343438") },
-  pressed: {
-    linearGradient: gradient("#18181B", "#2E2E31"),
-    insetShadow: [0, 2, 3, 0, "#00000099"],
-    transform: { translate: [0, 1.5] },
-  },
+  hover: { background: "#3D3D41" },
+  pressed: { background: "#454549" },
   focusVisible: { borderColor: "#FFFFFF" },
 };
 
-export const header = { fillWidth: true, paddingX: 5, height: 42, shrink: 0 };
+export const header = { fillWidth: true, height: 36, shrink: 0 };
 
 export function key(key: string, onClick: () => void, props: Props, content: unknown) {
-  return h("ButtonBase", { ...keycap, ...center, key, onClick, ...props }, content);
-}
-
-export function button(name: string, label: string, onClick: () => void, disabled = false) {
-  const size = name === "refresh-line" ? 32 : 39;
   return h(
-    "Box",
-    { ...well, ...center, width: size + 6, height: size + 6, radius: 32, shrink: 0 },
-    key(
-      name,
+    "ButtonBase",
+    {
+      ...(props.disabled ? keySurface : keycap),
+      ...center,
+      key,
       onClick,
-      {
-        label,
-        tooltip: label,
-        width: size,
-        height: size,
-        radius: 30,
-        disabled,
-        opacity: disabled ? 0.42 : 1,
-      },
-      h("Icon", { name: "ri:" + name, width: 19, height: 19, fontSize: 19, textColor: "#FAFAFA" }),
-    ),
+      ...props,
+    },
+    content,
   );
 }
 
-export function lamp(urgent: boolean, idle = "#18181A") {
+export function button(
+  name: string,
+  label: string,
+  onClick: () => void,
+  disabled = false,
+  icon = name,
+) {
+  return key(
+    name,
+    onClick,
+    {
+      label,
+      tooltip: label,
+      width: 36,
+      height: 36,
+      radius: 18,
+      shrink: 0,
+      disabled,
+    },
+    h("Icon", { name: "ri:" + icon, width: 17, height: 17, fontSize: 17, textColor: "#FFFFFF" }),
+  );
+}
+
+export function lamp(urgent: boolean, idle = "#38383C") {
   return h("Box", {
-    width: 9,
-    height: 9,
-    radius: 5,
+    width: 7,
+    height: 7,
+    radius: 4,
     shrink: 0,
-    background: urgent ? "#D71921" : idle,
-    borderWidth: 1,
-    borderColor: urgent ? "#FF484E" : "#080809",
-    shadow: urgent ? [0, 0, 9, 1, "#D7192199"] : [0, 1, 0, 0, "#FFFFFF35"],
+    background: urgent ? "#FF3B30" : idle,
   });
 }
 
@@ -126,20 +126,19 @@ export function screen(s: Reader) {
   }[s.status];
 
   const dialAction = s.archive ? t("Close messages", "收起消息") : t("All messages", "全部消息");
-  const height = s.selected
-    ? 336 + Math.min(3, Math.ceil(s.groups.length / 2)) * 84 + (s.status === "ready" ? 0 : 25)
-    : 277;
+  const rows = Math.min(3, s.groups.length);
+  // 42 case edges + 36 header + 14 gap + 212 display. Each group adds 46 + 6.
+  const height = 304 + (s.selected ? 58 + rows * 52 + (s.status === "ready" ? 0 : 32) : 0);
   const enclosure = {
     theme: "vantablack",
     height,
     shrink: 0,
-    padding: [11, 16, 16, 16],
-    gap: 9,
-    radius: 33,
-    borderWidth: 2,
-    borderLinearGradient: gradient("#68686B", "#101011"),
-    linearGradient: gradient("#353538", "#1B1B1D", 155),
-    insetShadow: [0, 1, 3, 0, "#FFFFFF22"],
+    padding: 20,
+    gap: 14,
+    radius: 28,
+    borderWidth: 1,
+    borderColor: "#3D3D41",
+    background: "#1B1B1D",
   };
   const today = new Date(now).toDateString();
   return {

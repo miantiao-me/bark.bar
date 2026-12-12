@@ -215,8 +215,11 @@ export function reader() {
       $metrix.toast(zh ? "复制失败" : "Couldn’t copy");
       return;
     }
-    if (inPanel) markInPanel([m]);
-    else mark([m]);
+    if (inPanel) {
+      // Pin the preview unless the reader moved on while the clipboard was busy.
+      session.selected ??= m.id;
+      markInPanel([m]);
+    } else mark([m]);
     $metrix.toast(zh ? "已复制" : "Copied");
   }
 

@@ -4,7 +4,7 @@
 
 把构建结果、服务告警和家里的设备提醒发到 [Metrix.Bar](https://metrix.bar/)。菜单栏显示未读数，打开看板先看最紧急的未读消息。点一下灯环，就能边翻历史边读全文。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/zh-CN-history-dark.webp"><img src="docs/zh-CN-history-light.webp" width="756" alt="右侧选中应用部署消息，左侧以 Markdown 列表显示上线区域和构建耗时"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/zh-CN-history-dark.webp"><img src="docs/zh-CN-history-light.webp" width="756" alt="右侧按时间列出消息，左侧显示所选通知和可复制的验证码"></picture>
 
 ## 接收第一条推送
 
@@ -41,9 +41,9 @@ curl "$INBOX_WEBHOOK" --data-urlencode 'group=智能家居' --data-urlencode 'bo
 
 按 **Cmd/Ctrl + R** 刷新。选中消息后，按 **Cmd/Ctrl + Y** 在消息和历史记录之间切换。
 
-| 分组面板                                                                                                                                                                                                    | 展开的刘海                                                                                          |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/zh-CN-panel-dark.webp"><img src="docs/zh-CN-panel-light.webp" width="400" alt="灯环中央显示 9 条未读，红灯标出新加坡节点告警"></picture> | <img src="docs/zh-CN-notch-dark.webp" width="488" alt="刘海显示最新告警的延迟数值，右侧可复制正文"> |
+| 分组面板                                                                                                                                                                                            | 展开的刘海                                                                                    |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/zh-CN-panel-dark.webp"><img src="docs/zh-CN-panel-light.webp" width="400" alt="点阵屏显示 3 条未读，红灯标出紧急通知"></picture> | <img src="docs/zh-CN-notch-dark.webp" width="488" alt="刘海显示通知、有效期和验证码复制入口"> |
 
 - **找消息**　点击灯环，右侧按时间从新到旧排列。点一条在左侧读全文，长文可滚动。按分组键筛选，点「全部」恢复，点「×」收起列表。白色按键表示当前分组。
 - **翻页**　左箭头看更新的消息，右箭头看更早的消息。列表展开时跟随当前筛选，收起后只在当前分组内翻页。

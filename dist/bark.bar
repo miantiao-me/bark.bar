@@ -333,8 +333,10 @@ function reader() {
 			$metrix.toast(zh ? "复制失败" : "Couldn’t copy");
 			return;
 		}
-		if (inPanel) markInPanel([m]);
-		else mark([m]);
+		if (inPanel) {
+			session.selected ??= m.id;
+			markInPanel([m]);
+		} else mark([m]);
 		$metrix.toast(zh ? "已复制" : "Copied");
 	}
 	return {
@@ -397,14 +399,14 @@ var row = (props, ...children) => h("Row", {
 }, ...children);
 var text = (value, props = {}) => h("Text", {
 	text: value,
-	textColor: "#FAFAFA",
+	textColor: "#FFFFFF",
 	fontSize: 13,
 	singleLine: true,
 	minWidth: 0,
 	ellipsis: "…",
 	...props
 });
-var muted = "#B1B1B6";
+var muted = "#B6B6BB";
 var scrollFade = {
 	angle: 180,
 	stops: [
@@ -438,116 +440,62 @@ var mono = {
 	textColor: muted,
 	shrink: 0
 };
-var gradient = (from, to, angle = 180) => ({
-	from,
-	to,
-	angle
-});
 var spacer = () => h("Spacer", {});
-var well = {
-	background: "#070708",
-	borderWidth: 1,
-	borderLinearGradient: gradient("#070708", "#515154"),
-	insetShadow: [
-		0,
-		2,
-		4,
-		0,
-		"#000000CC"
-	]
-};
+var well = { background: "#000000" };
 var center = {
 	alignItems: "center",
 	justify: "center"
 };
-var keycap = {
+var keySurface = {
 	borderWidth: 1,
-	borderLinearGradient: gradient("#59595C", "#1D1D1F"),
-	linearGradient: gradient("#39393C", "#242426"),
-	shadow: [
-		0,
-		2,
-		3,
-		0,
-		"#000000D0"
-	],
+	borderColor: "#00000000",
+	background: "#2A2A2D"
+};
+var keycap = {
+	...keySurface,
 	cursor: "pointer",
-	hover: { linearGradient: gradient("#505054", "#343438") },
-	pressed: {
-		linearGradient: gradient("#18181B", "#2E2E31"),
-		insetShadow: [
-			0,
-			2,
-			3,
-			0,
-			"#00000099"
-		],
-		transform: { translate: [0, 1.5] }
-	},
+	hover: { background: "#3D3D41" },
+	pressed: { background: "#454549" },
 	focusVisible: { borderColor: "#FFFFFF" }
 };
 var header = {
 	fillWidth: true,
-	paddingX: 5,
-	height: 42,
+	height: 36,
 	shrink: 0
 };
 function key(key, onClick, props, content) {
 	return h("ButtonBase", {
-		...keycap,
+		...props.disabled ? keySurface : keycap,
 		...center,
 		key,
 		onClick,
 		...props
 	}, content);
 }
-function button(name, label, onClick, disabled = false) {
-	const size = name === "refresh-line" ? 32 : 39;
-	return h("Box", {
-		...well,
-		...center,
-		width: size + 6,
-		height: size + 6,
-		radius: 32,
-		shrink: 0
-	}, key(name, onClick, {
+function button(name, label, onClick, disabled = false, icon = name) {
+	return key(name, onClick, {
 		label,
 		tooltip: label,
-		width: size,
-		height: size,
-		radius: 30,
-		disabled,
-		opacity: disabled ? .42 : 1
-	}, h("Icon", {
-		name: "ri:" + name,
-		width: 19,
-		height: 19,
-		fontSize: 19,
-		textColor: "#FAFAFA"
-	})));
-}
-function lamp(urgent, idle = "#18181A") {
-	return h("Box", {
-		width: 9,
-		height: 9,
-		radius: 5,
+		width: 36,
+		height: 36,
+		radius: 18,
 		shrink: 0,
-		background: urgent ? "#D71921" : idle,
-		borderWidth: 1,
-		borderColor: urgent ? "#FF484E" : "#080809",
-		shadow: urgent ? [
-			0,
-			0,
-			9,
-			1,
-			"#D7192199"
-		] : [
-			0,
-			1,
-			0,
-			0,
-			"#FFFFFF35"
-		]
+		disabled
+	}, h("Icon", {
+		name: "ri:" + icon,
+		width: 17,
+		height: 17,
+		fontSize: 17,
+		textColor: "#FFFFFF"
+	}));
+}
+function lamp(urgent, idle = "#38383C") {
+	return h("Box", {
+		width: 7,
+		height: 7,
+		radius: 4,
+		shrink: 0,
+		background: urgent ? "#FF3B30" : idle
 	});
 }
 function clock(time, today) {
@@ -572,28 +520,17 @@ function screen(s) {
 		ready: more ? t("No recent Bark pushes", "最近未找到 Bark 推送") : t("Waiting for a Bark push", "等待 Bark 推送")
 	}[s.status];
 	const dialAction = s.archive ? t("Close messages", "收起消息") : t("All messages", "全部消息");
+	const rows = Math.min(3, s.groups.length);
 	const enclosure = {
 		theme: "vantablack",
-		height: s.selected ? 336 + Math.min(3, Math.ceil(s.groups.length / 2)) * 84 + (s.status === "ready" ? 0 : 25) : 277,
+		height: 304 + (s.selected ? 58 + rows * 52 + (s.status === "ready" ? 0 : 32) : 0),
 		shrink: 0,
-		padding: [
-			11,
-			16,
-			16,
-			16
-		],
-		gap: 9,
-		radius: 33,
-		borderWidth: 2,
-		borderLinearGradient: gradient("#68686B", "#101011"),
-		linearGradient: gradient("#353538", "#1B1B1D", 155),
-		insetShadow: [
-			0,
-			1,
-			3,
-			0,
-			"#FFFFFF22"
-		]
+		padding: 20,
+		gap: 14,
+		radius: 28,
+		borderWidth: 1,
+		borderColor: "#3D3D41",
+		background: "#1B1B1D"
 	};
 	const today = new Date(now).toDateString();
 	return {
@@ -616,8 +553,8 @@ function timeline(s) {
 	const show = (i) => {
 		if (feed[i]) s.select(feed[i]);
 	};
-	const viewport = enclosure.height - 98;
-	const rowHeight = viewport / Math.round(viewport / 68);
+	const viewport = enclosure.height - 106;
+	const rowHeight = viewport / Math.floor(viewport / 69);
 	function historyItem(item) {
 		const current = item === s.selected;
 		const title = item.title || item.subtitle;
@@ -639,10 +576,11 @@ function timeline(s) {
 				0,
 				10
 			],
-			gap: 3,
-			radius: 16,
+			gap: 4,
+			radius: 12,
 			background: current ? "#333336" : well.background,
-			hover: { background: current ? "#333336" : "#232325" }
+			hover: { background: current ? "#333336" : "#232325" },
+			pressed: { background: "#3D3D41" }
 		}, row({
 			gap: 6,
 			fillWidth: true
@@ -656,7 +594,7 @@ function timeline(s) {
 			fillWidth: true
 		}), title && text(item.preview, {
 			fontSize: 12,
-			textColor: "#B1B1B6",
+			textColor: "#B6B6BB",
 			fillWidth: true
 		})));
 	}
@@ -678,9 +616,14 @@ function timeline(s) {
 		radius: 17,
 		label: s.dialAction,
 		tooltip: s.dialAction
-	}, text("×", { fontSize: 20 }))), h("Column", {
+	}, h("Icon", {
+		name: "ri:close-line",
+		width: 17,
+		height: 17,
+		textColor: "#FFFFFF"
+	}))), h("Column", {
 		...well,
-		radius: 24,
+		radius: 21,
 		padding: 7,
 		fillWidth: true,
 		grow: 1,
@@ -706,13 +649,19 @@ function timeline(s) {
 		key: "older",
 		height: 40,
 		fillWidth: true,
-		radius: 16,
+		radius: 12,
 		...center,
-		hover: { background: "#232325" },
+		label: s.olderLabel,
 		disabled: loading,
-		onClick: s.older
+		...!loading && {
+			cursor: "pointer",
+			hover: { background: "#232325" },
+			pressed: { background: "#3D3D41" },
+			focusVisible: { background: "#333336" },
+			onClick: s.older
+		}
 	}, text(s.olderLabel, {
-		textColor: "#B1B1B6",
+		textColor: "#B6B6BB",
 		fontSize: 12
 	}))))));
 }
@@ -872,24 +821,19 @@ function art(key, width, height, commands, label) {
 	};
 }
 var wordmark = art("wordmark", 76, 24, matrix("BARK", 3.25, 2, 2, "#FAFAFA"), "Bark");
-var grille = art("speaker", 65, 20, Array.from({ length: 52 }, (_, i) => {
-	const x = i % 13 * 5 + 2;
-	const y = Math.floor(i / 13) * 5 + 2;
-	return [
-		dot(x, y + .7, 1.6, "#FFFFFF30"),
-		dot(x, y, 1.6, "#080809"),
-		dot(x, y + .3, 1, "#111113")
-	];
-}).flat());
-function meter(key, items, now, active, wide) {
-	const commands = rhythm(items, now).flatMap((n, i) => Array.from({ length: 3 }, (_, j) => dot(i * (wide ? 9.5 : 3.5) + 2, 10 - j * 4, 1.15, n > j ? active ? "#101011" : "#FFFFFF" : active ? "#00000025" : "#FFFFFF26")));
-	return art(key, wide ? 280 : 106, 12, commands);
+var grille = art("speaker", 60, 12, Array.from({ length: 45 }, (_, i) => dot(i % 15 * 4 + 2, Math.floor(i / 15) * 4 + 2, 1.2, "#000000")));
+function meter(key, items, now, active) {
+	return art(key, 150, 12, rhythm(items, now).flatMap((n, i) => {
+		const length = Math.max(1, Math.min(3, n));
+		const ink = n ? active ? "#101011" : "#FFFFFF" : active ? "#00000048" : "#FFFFFF45";
+		return Array.from({ length }, (_, j) => dot(i * 5 + 2, 6 + (length - 1) * 2 - j * 4, 1.15, ink));
+	}));
 }
 function dial(key, bins, unread, small = false) {
-	const size = small ? 74 : 118;
+	const size = small ? 74 : 108;
 	const r = size / 2;
 	const digits = String(unread).padStart(2, "0");
-	const pitch = Math.min(small ? 3 : 4.8, size * .59 / (digits.length * 6 - 1));
+	const pitch = Math.min(small ? 3 : 5, size * .59 / (digits.length * 6 - 1));
 	const commands = [];
 	for (const [i, n] of bins.entries()) {
 		const angle = (i + .5) * Math.PI / 15;
@@ -897,13 +841,9 @@ function dial(key, bins, unread, small = false) {
 			const a = angle + offset;
 			return [r + Math.sin(a) * r * radius, r - Math.cos(a) * r * radius];
 		};
-		if (n) {
-			const [x, y] = point(0, .81);
-			for (let layer = 1; layer <= 12; layer++) commands.push(dot(x, y, r * (.055 + layer * .011), layer < 6 ? "#FFFFFF0A" : "#FFFFFF03"));
-		}
 		const edge = (d) => [point(-.078, d), point(.078, d)];
-		const [a, b] = edge(.858);
-		const [c, d] = edge(.762);
+		const [a, b] = edge(.98);
+		const [c, d] = edge(.88);
 		commands.push({
 			op: "path",
 			path: [
@@ -914,19 +854,36 @@ function dial(key, bins, unread, small = false) {
 				["Z"]
 			],
 			width: 0,
-			color: n > 1 ? "#FFFFFF" : n ? "#E6E6E8" : "#38383C"
+			color: n > 1 ? "#FFFFFF" : n ? "#E6E6E8" : "#414145"
 		});
 	}
-	commands.push(...matrix(digits, pitch, r - (3 * digits.length - 1) * pitch, r - 3 * pitch, unread ? "#FFFFFF" : "#929295"));
+	commands.push(...matrix(digits, pitch, r - (3 * digits.length - 1) * pitch, r - 3 * pitch - (small ? 0 : 10), unread ? "#FFFFFF" : "#929295"));
 	return art(key, size, size, commands, digits);
 }
 // src/readout.ts
-function body(m, compact) {
-	if (!m.markdown) return text(m.body, {
-		fontSize: 14,
+var codeLabel = /(?:验证码|校验码|verification code|one[- ]time (?:code|password)|\bOTP\b)[:：\s]*(?:is\s+)?(\d{4,8})(?!\d)/i;
+function verificationCode(m) {
+	if (m.markdown) return;
+	const first = m.body.trimStart().split("\n", 1)[0].trim();
+	if (/^\d{4,8}$/.test(first)) return first;
+	return codeLabel.exec(m.body)?.[1] ?? codeLabel.exec(m.title)?.[1] ?? codeLabel.exec(m.subtitle)?.[1];
+}
+function body(m, compact, code) {
+	let value = m.body;
+	if (code) {
+		const lines = value.trimStart().split("\n");
+		const first = lines[0].trim();
+		if (first === code || first === codeLabel.exec(first)?.[0]) value = lines.slice(1).join("\n");
+		const prefix = codeLabel.exec(first);
+		if (prefix && prefix[1] === code && prefix.index === 0 && first !== prefix[0]) value = [first.slice(prefix[0].length).replace(/^[\s,，。.:：-]+/, ""), ...lines.slice(1)].join("\n").trimStart();
+		if (!value) return;
+	}
+	if (!m.markdown) return text(value, {
+		fontSize: code ? 12 : 14,
+		lineHeight: 1.4,
 		singleLine: false,
 		wrap: true,
-		textColor: "#D5D5D9",
+		textColor: code ? muted : "#D5D5D9",
 		selectable: true,
 		...compact ? { maxLines: 3 } : {}
 	});
@@ -934,7 +891,7 @@ function body(m, compact) {
 		key: "body-" + m.id,
 		content: m.markdown,
 		fontSize: 14,
-		lineHeight: 1.2,
+		lineHeight: 1.35,
 		wrapCode: true,
 		fillWidth: true,
 		minWidth: 0
@@ -961,6 +918,7 @@ function readout(s, m, compact = false) {
 	const urgent = priority(m) > 1;
 	const url = compact ? void 0 : m.url;
 	const title = m.title || m.subtitle;
+	const code = verificationCode(m);
 	return h("Column", {
 		key: m.id,
 		gap: 6,
@@ -968,36 +926,54 @@ function readout(s, m, compact = false) {
 			8,
 			compact ? 0 : 6,
 			8,
-			6
+			0
 		],
 		fillWidth: true
 	}, row({
 		fillWidth: true,
 		gap: 6
-	}, urgent && lamp(!s.read.has(m.id)), text(label, {
+	}, compact && urgent && lamp(!s.read.has(m.id)), text(label, {
 		fontSize: 12,
 		fontWeight: 550,
 		textColor: muted,
 		grow: 1,
 		tooltip: label
-	}), text(clock(m.time), mono)), title && text(title, {
-		fontSize: compact ? 16 : 18,
+	}), compact && text(clock(m.time), mono)), title && title !== label && title !== code && text(title, {
+		fontSize: compact ? 16 : 19,
 		fontWeight: 600,
 		singleLine: false,
 		wrap: true,
 		...compact ? { maxLines: 2 } : {}
-	}), m.title && m.subtitle && text(m.subtitle, {
+	}), m.title && m.subtitle && m.subtitle !== label && m.subtitle !== m.title && m.subtitle !== code && text(m.subtitle, {
 		fontWeight: 500,
 		singleLine: compact,
 		wrap: !compact,
 		fillWidth: true
-	}), body(m, compact), (urgent || url) && row({
+	}), code && h("ButtonBase", {
+		key: "code-" + m.id,
+		label: t("Copy code", "复制验证码") + " " + code,
+		tooltip: t("Copy code", "复制验证码"),
+		cursor: "pointer",
+		radius: 6,
+		hover: { background: "#242426" },
+		focusVisible: { background: "#333336" },
+		pressed: { opacity: .7 },
+		onClick: () => s.copy({
+			...m,
+			copy: code
+		}, !compact)
+	}, text(code, {
+		font: "monospace",
+		fontSize: compact ? 20 : 25,
+		fontWeight: 550,
+		letterSpacing: 1
+	})), body(m, compact, code), (compact && urgent || url) && row({
 		gap: 6,
 		fillWidth: true
-	}, urgent && text(m.level === "critical" ? t("Urgent", "紧急") : t("Time sensitive", "时效"), {
+	}, compact && urgent && text(m.level === "critical" ? t("Urgent", "紧急") : t("Time sensitive", "时效"), {
 		fontSize: 11,
 		shrink: 0
-	}), urgent && url && spacer(), url && h("Link", {
+	}), url && h("Link", {
 		text: url.host,
 		url: url.href,
 		tooltip: url.href,
@@ -1009,59 +985,75 @@ function readout(s, m, compact = false) {
 	})));
 }
 // src/views.ts
-var light = gradient("#FCFCFC", "#CFCFD2");
 var activeKey = {
 	...keycap,
-	linearGradient: light,
-	borderColor: "#FFFFFF",
-	hover: { linearGradient: light },
-	pressed: { linearGradient: gradient("#BDBDC0", "#E4E4E6") }
+	background: "#FFFFFF",
+	hover: { background: "#EDEDEF" },
+	pressed: { background: "#D2D2D5" },
+	focusVisible: { borderColor: "#77777D" }
 };
+var refreshing = false;
 function view(reader) {
 	const s = screen(reader);
 	const { t, count, selected, now, info, enclosure, dialAction, urgent } = s;
 	function copy(m, inPanel = true) {
-		return button("file-copy-line", t("Copy", "复制"), () => s.copy(m, inPanel));
+		return button("file-copy-line", verificationCode(m) === m.copy ? t("Copy code", "复制验证码") : t("Copy", "复制"), () => s.copy(m, inPanel));
 	}
 	const hour = t("Last hour · 2 min per segment", "最近一小时 · 每段 2 分钟");
 	const bins = rhythm(s.messages, now);
-	const face = row({
+	const unread = selected && !s.read.has(selected.id);
+	const level = selected?.level === "critical" ? t("Urgent", "紧急通知") : selected?.level === "timeSensitive" ? t("Time sensitive", "时效通知") : selected?.level === "passive" ? t("Passive", "静默通知") : t("Notification", "通知");
+	const face = h("Column", {
 		...well,
-		background: "#000000",
-		height: 182,
-		radius: 26,
-		padding: [
-			12,
-			17,
-			12,
-			8
-		],
-		gap: 5,
+		height: 212,
+		radius: 21,
+		padding: [18, 20],
+		gap: 8,
 		fillWidth: true,
 		shrink: 0
-	}, h("Column", {
-		key: "toggle-history",
-		alignItems: "center",
-		gap: 0,
+	}, selected && row({
+		fillWidth: true,
+		height: 18,
 		shrink: 0,
+		gap: 10
+	}, lamp(!!unread && priority(selected) > 1, unread ? "#FFFFFF" : "#444448"), text(level, {
+		fontSize: 12,
+		fontWeight: 550,
+		textColor: unread ? "#FFFFFF" : "#B6B6BB"
+	}), spacer(), text(s.clock(selected.time), mono)), row({
+		fillWidth: true,
+		gap: 20,
+		grow: 1,
+		minHeight: 0
+	}, h("ButtonBase", {
+		key: "toggle-history",
+		width: 108,
+		height: 108,
+		radius: 54,
+		shrink: 0,
+		disabled: !selected,
 		...selected ? {
-			role: "button",
 			label: dialAction,
 			tooltip: dialAction + " · " + hour,
 			cursor: "pointer",
 			onClick: s.toggleArchive,
 			hover: { background: "#161618" },
-			radius: 20,
+			focusVisible: { background: "#242426" },
 			pressed: { opacity: .72 }
 		} : {}
 	}, dial("glyph", bins, count), text(t("UNREAD", "未读"), {
 		...mono,
-		letterSpacing: 1.5
+		absolute: true,
+		top: 69,
+		left: 0,
+		width: 108,
+		textAlign: "center",
+		letterSpacing: 1
 	})), selected ? h("Scroll", {
 		key: "read-" + selected.id,
 		grow: 1,
 		minWidth: 0,
-		maxHeight: 152,
+		maxHeight: 150,
 		scrollbarStyle,
 		maskLinearGradient: scrollFade
 	}, readout(s, selected)) : h("Column", {
@@ -1078,84 +1070,90 @@ function view(reader) {
 		height: 36,
 		disabled: s.loading
 	}, text(s.more ? s.olderLabel : t("Choose inbox", "选择收件箱"))), !s.more && s.status === "ready" && text(t("Send a Bark push to your Inbox Webhook.", "向收件箱 Webhook 发送 Bark 推送。"), {
-		textColor: "#B1B1B6",
+		textColor: "#B6B6BB",
 		singleLine: false,
 		wrap: true
-	})));
+	}))));
 	function controls(m) {
 		const { feed, index } = s;
 		const length = feed.length;
 		return row({
 			fillWidth: true,
-			height: 56,
-			shrink: 0
-		}, copy(m), button("check-line", t("Mark as read", "标为已读"), () => s.select(m), s.read.has(m.id)), button("check-double-line", t("Mark all as read", "全部标为已读"), s.markAll, count === 0), spacer(), button("arrow-left-s-line", t("Newer", "较新一条"), () => s.page(-1), length === 1), text(index + 1 + " / " + length, mono), button("arrow-right-s-line", t("Older", "较早一条"), () => s.page(1), length === 1));
+			height: 36,
+			shrink: 0,
+			gap: 8
+		}, copy(m), button("check-line", t("Mark as read", "标为已读"), () => s.select(m), s.read.has(m.id)), button("check-double-line", t("Mark all as read", "全部标为已读"), s.markAll, count === 0), spacer(), button("arrow-left-s-line", t("Newer", "较新一条"), () => s.page(-1), length === 1, "skip-back-fill"), text(String(index + 1).padStart(2, "0") + " / " + String(length).padStart(2, "0"), {
+			...mono,
+			width: 92,
+			textAlign: "center"
+		}), button("arrow-right-s-line", t("Older", "较早一条"), () => s.page(1), length === 1, "skip-forward-fill"));
 	}
 	function channel(g) {
 		const active = g === s.group;
-		const wide = s.groups.length % 2 === 1 && g === s.groups.at(-1);
 		const m = g.lead;
 		const id = g.items[0].id;
 		const name = s.label(m);
 		const ink = active ? "#101011" : "#FAFAFA";
 		return h("Box", {
-			...well,
+			fillWidth: true,
 			key: "channel-" + id,
-			height: 78,
-			radius: 23,
-			padding: 3,
-			columnSpan: wide ? 2 : 1,
-			...active && s.groups.length > 6 && s.archive?.reveal === selected?.id ? {
+			height: 46,
+			shrink: 0,
+			...active && s.groups.length > 3 && s.archive?.reveal === selected?.id ? {
 				scrollIntoView: true,
 				onInView: s.channelVisible
 			} : {}
-		}, h("Column", {
+		}, h("ButtonBase", {
 			key: "group-" + id,
-			radius: 19,
-			padding: [9, 12],
+			radius: 23,
+			paddingX: 16,
 			fillWidth: true,
-			height: 70,
-			gap: 8,
+			height: 46,
+			gap: 12,
 			...active ? activeKey : keycap,
 			label: name,
-			role: "button",
-			tooltip: name + " · " + (m.title || m.preview).slice(0, 120) + " · " + hour,
+			tooltip: name + " · " + s.clock(m.time) + " · " + (m.title || m.preview).slice(0, 120) + " · " + hour,
 			onClick: () => s.selectGroup(g)
-		}, row({
-			fillWidth: true,
-			gap: 5
 		}, text(name, {
 			textColor: ink,
 			grow: 1,
 			fontSize: 14,
-			fontWeight: 600
-		}), text(s.clock(m.time), {
+			fontWeight: 550
+		}), meter("ticks-" + m.id, g.items, now, active), text(String(g.unread).padStart(2, "0"), {
 			...mono,
-			textColor: active ? "#444447" : muted
-		})), row({
-			fillWidth: true,
-			gap: 3
-		}, meter("ticks-" + m.id, g.items, now, active, wide), spacer(), text(String(g.unread).padStart(2, "0"), {
-			...mono,
+			width: 40,
+			textAlign: "end",
+			fontSize: 13,
 			fontWeight: 600,
 			textColor: ink
-		}))));
+		})));
 	}
-	const header$1 = row(header, wordmark, spacer(), grille, spacer(), button("refresh-line", t("Refresh", "刷新"), s.refresh));
+	async function refresh() {
+		if (refreshing) return;
+		refreshing = true;
+		$metrix.invalidate();
+		try {
+			await s.refresh();
+		} finally {
+			refreshing = false;
+			$metrix.invalidate();
+		}
+	}
+	const header$1 = row(header, wordmark, spacer(), grille, spacer(), button("refresh-line", t("Refresh", "刷新"), refresh, refreshing));
 	const receiver = h("Themed", {
 		...enclosure,
 		width: 400,
 		key: "receiver"
 	}, header$1, face, selected && controls(selected), selected && s.status !== "ready" && text(info, {
+		height: 18,
 		fontSize: 12,
-		textColor: "#B1B1B6"
+		textColor: "#B6B6BB"
 	}), selected && h("Scroll", {
 		grow: 1,
 		fillWidth: true,
 		minHeight: 0,
 		scrollbarStyle
-	}, h("Grid", {
-		columns: 2,
+	}, h("Column", {
 		gap: 6,
 		fillWidth: true
 	}, s.groups.map(channel))));
@@ -1168,7 +1166,10 @@ function view(reader) {
 	function notch() {
 		if ($metrix.platform === "linux") return;
 		const m = s.notification;
-		const expanded = row({
+		const expanded = h("Themed", {
+			theme: "vantablack",
+			background: "transparent",
+			tw: "flex-row items-center",
 			gap: 14,
 			padding: 8,
 			fillWidth: true
@@ -1204,7 +1205,7 @@ function view(reader) {
 				preferredHeight: enclosure.height,
 				resizable: false,
 				shortcuts: {
-					"CmdOrCtrl+R": s.refresh,
+					"CmdOrCtrl+R": refresh,
 					...selected ? { "CmdOrCtrl+Y": s.toggleArchive } : {}
 				}
 			}
