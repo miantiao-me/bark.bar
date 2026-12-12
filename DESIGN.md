@@ -1,0 +1,33 @@
+# Bark
+
+## What needs attention?
+
+Opening the pager shows the highest-priority unread message. Within each level, newer messages come first. A preview stays unread until the reader selects the message, marks it or copies it. The tray shows an icon and the unread count. The notch follows arrivals independently of the open message. Connecting an inbox never announces its existing messages. Passive pushes stay quiet.
+
+The [Nothing OS reference](https://artifact.cafe/a/nothing-os-dot-matrix-tasteboard-pyb87i) informs the black display, matte #1B1B1D case, white LEDs and #D71921 priority lamp in both themes. The wordmark and count use a 5 × 7 dot grid. The red lamp signals an urgent or time-sensitive unread message. Pressed keys travel 1.5 DIP.
+
+## Was it a single alert or a burst?
+
+The dial divides the past hour into thirty two-minute segments. Time advances clockwise, ending just before twelve. Each group key shows the same hour from left to right, with up to three dots per interval. Reading a message changes the count without erasing its activity. The white key identifies the current group.
+
+## Where did I leave off?
+
+Clicking the dial opens a 348 DIP timeline beside the 400 DIP pager. The virtual list uses stable message IDs. Selecting a row reveals the matching group key once, then releases the grid for manual scrolling. The message, timeline and group grid scroll independently.
+
+Group keys filter by inbox and group together. All restores chronological order. The arrows follow the open list or the current group when the list is closed. Keep the selected ID and group positions stable while reading. Closing the host panel releases the selection, filter and ordering so the next visit starts with the most urgent unread message.
+
+## What can I send?
+
+Accept JSON and URL-encoded form submissions. Prefer nonblank `markdown` over `body`. Recognize common Markdown in `body` and preserve line breaks for plain text. Use the native Markdown reader in the panel and expanded notch. Keep titles, subtitles and history summaries plain. Show image destinations as links without fetching them. The optional `url` field adds an HTTP(S) link below the message.
+
+Copy uses `copy` or the original selected source, including formatting. Ignore `autoCopy` and remote icons. Keep message contents in memory. Persist only read IDs locally. Above 500 IDs, retain only those in the loaded window.
+
+## How far back can I read?
+
+Read the newest 30 Webhooks up to 64 KiB across the selected Plus inboxes. Load another 30 near the end of the list or on request. A page with no matching messages must still offer access to older deliveries when available.
+
+Merge by delivery time on startup, inbox or subscription changes and refresh. Read metadata in pages of 100 per inbox with its exclusive sequence cursor. Track the newest sequence per inbox to prevent older messages from triggering alerts. Read two payloads at a time and cache matches and non-matches in the current window. Retry failed reads and discard superseded refreshes.
+
+## Verification
+
+Use Metrix.Bar isolated checks with synthetic inboxes, a frozen clock and local Remix icon fixtures. Cover plain text, Markdown, image links, long code, tables, empty states, form data, filtering, paging, read-all and refresh. Capture both panel widths in light and dark themes and the expanded notch on a transparent background at 2× in English and Simplified Chinese.

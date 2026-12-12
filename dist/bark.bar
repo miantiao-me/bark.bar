@@ -1,0 +1,1162 @@
+<bar protocol-version="0" min-app-version="0.4.7" material="transparent" id="bark" title="Bark" version="0.4.0"
+  category="productivity" icon="ri:broadcast-line" notch="true" refresh="5m"
+  description="Read Bark notifications by group, preview urgent alerts and browse Markdown reports."
+  homepage="https://github.com/miantiao-me/bark.bar" license="Apache-2.0">
+  <locale lang="zh-Hans" title="Bark" description="按分组阅读 Bark 推送，优先查看紧急提醒，随时翻阅 Markdown 报告。" />
+  <permissions>
+    <inbox access="read" />
+  </permissions>
+  <docs>1. In dashboard settings, choose a Plus inbox and copy its private Webhook URL from Inbox.
+2. POST JSON or form data to that URL. Try {"group":"Builds","markdown":"**Build #482** passed"}.
+3. Click the unread dial to see all messages. Press a group key to filter them.
+    <locale lang="zh-Hans">1. 在看板设置中选择一个 Plus 收件箱，前往「收件箱」复制它的私密 Webhook 地址。
+2. 向该地址 POST JSON 或表单。可以试试 {"group":"应用部署","markdown":"**构建 #482** 已通过"}。
+3. 点击未读灯环查看全部消息，按分组键筛选。</locale>
+  </docs>
+  <script apis="app clipboard localStorage"><![CDATA[
+// src/bark.ts
+var priorities = {
+	critical: 3,
+	timeSensitive: 2,
+	active: 1,
+	passive: 0
+};
+var blockMarkup = /^ {0,3}(?:#{1,6}\s|>|[-+*]\s|\d+[.)]\s|[-=]{3,}|~~~|\|?[ \t]*:?-{3,}:?[ \t]*\|)/m;
+var inlineMarkup = /`|\*\S|~~|(?:^|\s)_\S|\]\(|\]\[|^\[.+\]:|<https?:\/\//m;
+function formatBody(body, explicit) {
+	if (!explicit && !blockMarkup.test(body) && !inlineMarkup.test(body)) return { preview: body.slice(0, 160) };
+	const markdown = body.replace(/!+(\[\]?)?/g, (run, bracket) => bracket === "[]" ? "[↗]" : bracket || run);
+	return {
+		markdown,
+		preview: (markdown.slice(0, 512).replace(/^[ \t]*(?:```|~~~|\[[^\]\n]+\]:).*$/gm, "").replace(/^\|?[-: |]+\|[-: |]*$/gm, "").replace(/^\|(.+)\|$/gm, (_, row) => row.replaceAll("|", " ").trim()).replace(/^[ \t]*(?:#{1,6}|>|[-+*]|\d+[.)])[ \t]+/gm, "").replace(/\[([^\]\n]*)\](?:\([^\n)]*\)|\[[^\]\n]*\])/g, "$1").replace(/(`+|\*{1,3}|~~)([^\n]+?)\1/g, "$2").replace(/(^|\s)(_{1,2})([^\n]+?)\2(?=\s|$|[.,!?，。！？])/g, "$1$3").trim().replace(/\s*\n\s*/g, " · ").replace(/[ \t]+/g, " ") || body).slice(0, 160)
+	};
+}
+function webLink(url) {
+	if (!/^https?:\/\//i.test(url)) return;
+	try {
+		const target = new URL(url);
+		if (!target.username && !target.password) return target;
+	} catch {}
+}
+function parsePush(raw) {
+	let data;
+	try {
+		data = raw.trimStart().startsWith("{") ? JSON.parse(raw) : Object.fromEntries(new URLSearchParams(raw));
+	} catch {
+		return null;
+	}
+	const field = (key) => typeof data[key] === "string" ? data[key].trim() : "";
+	const explicit = Boolean(field("markdown"));
+	const body = explicit ? data.markdown : data.body;
+	if (typeof body !== "string" || !body.trim()) return null;
+	const level = field("level");
+	return {
+		body,
+		...formatBody(body, explicit),
+		title: field("title"),
+		subtitle: field("subtitle"),
+		group: field("group"),
+		copy: typeof data.copy === "string" && data.copy.trim() ? data.copy : body,
+		url: webLink(field("url")),
+		level: level === "critical" || level === "timeSensitive" || level === "passive" ? level : "active"
+	};
+}
+function priority(m) {
+	return priorities[m.level];
+}
+function groupKey(m) {
+	return JSON.stringify([m.box, m.group]);
+}
+function threads(messages, read, order) {
+	const groups = /* @__PURE__ */ new Map();
+	const rank = (m) => read.has(m.id) ? -1 : priority(m);
+	for (const m of messages) {
+		const key = groupKey(m);
+		let group = groups.get(key);
+		if (!group) {
+			group = {
+				key,
+				items: [],
+				lead: m,
+				unread: 0
+			};
+			groups.set(key, group);
+		}
+		group.items.push(m);
+		if (!read.has(m.id)) {
+			group.unread++;
+			if (priority(m) > rank(group.lead)) group.lead = m;
+		}
+	}
+	const position = (key) => order?.get(key) ?? order?.size ?? 0;
+	return [...groups.values()].sort((a, b) => position(a.key) - position(b.key) || rank(b.lead) - rank(a.lead) || b.lead.time - a.lead.time);
+}
+function rhythm(messages, now) {
+	const bins = Array(30).fill(0);
+	for (const m of messages) {
+		const age = Math.floor((now - m.time) / 12e4);
+		if (age >= 0 && age < bins.length) bins[bins.length - 1 - age]++;
+	}
+	return bins;
+}
+async function load(inbox, previous, limit = 30) {
+	const boxes = await inbox.boxes();
+	const rows = [];
+	const newest = /* @__PURE__ */ new Map();
+	let partial = false;
+	for (const box of boxes) try {
+		let before;
+		let candidates = 0;
+		while (candidates <= limit) {
+			const entries = await inbox.list(box.id, {
+				limit: 100,
+				before
+			});
+			if (!before) newest.set(box.id, entries[0]?.seq ?? 0);
+			for (const e of entries) {
+				if (e.source !== "webhook" || e.size > 65536) continue;
+				rows.push({
+					id: box.id + ":" + e.seq,
+					box: box.id,
+					boxName: box.name || box.id,
+					seq: e.seq,
+					time: e.received_at * 1e3
+				});
+				candidates++;
+			}
+			if (entries.length < 100) break;
+			before = entries[entries.length - 1].seq;
+		}
+	} catch {
+		partial = true;
+	}
+	const recent = rows.sort((a, b) => b.time - a.time || b.seq - a.seq).slice(0, limit);
+	const cache = /* @__PURE__ */ new Map();
+	const messages = [];
+	const decoder = new TextDecoder();
+	async function read(row) {
+		let push = previous?.get(row.id);
+		if (push === void 0) try {
+			push = parsePush(decoder.decode(await inbox.read(row.box, row.seq)));
+		} catch {
+			partial = true;
+			return;
+		}
+		cache.set(row.id, push);
+		if (push) return {
+			...row,
+			...push
+		};
+	}
+	for (let i = 0; i < recent.length; i += 2) {
+		const batch = await Promise.all(recent.slice(i, i + 2).map(read));
+		for (const message of batch) if (message) messages.push(message);
+	}
+	return {
+		boxes,
+		newest,
+		messages,
+		cache,
+		partial,
+		hasMore: rows.length > limit
+	};
+}
+// src/reader.ts
+var source = "loading";
+var reading = {};
+var generation = 0;
+var zh = false;
+var read = /* @__PURE__ */ new Set();
+function initialize(locale) {
+	zh = /^zh(?:$|-(?:hans|cn|sg)(?:-|$))/i.test(locale);
+	try {
+		read = new Set(JSON.parse(localStorage.getItem("read") || "[]"));
+	} catch {
+		read.clear();
+	}
+}
+function closePanel() {
+	reading = {};
+}
+function reset(status) {
+	source = status;
+	closePanel();
+}
+async function refresh() {
+	const current = ++generation;
+	const previous = typeof source === "object" ? source : void 0;
+	const limit = previous?.limit ?? 30;
+	try {
+		const allowed = await $metrix.caniuse("inbox.boxes");
+		if (current !== generation) return;
+		if (!allowed) return reset($metrix.subscription?.() === "free" ? "plus" : "setup");
+		const { boxes, partial, messages, cache, newest, hasMore } = await load($metrix.inbox, previous?.cache, limit);
+		if (current !== generation) return;
+		if (!boxes.length) return reset("setup");
+		const fresh = messages.find((m) => m.seq > (previous?.newest.get(m.box) ?? Infinity) && m.level !== "passive" && !read.has(m.id));
+		for (const { id } of boxes) {
+			const last = previous?.newest.get(id);
+			if (last !== void 0) newest.set(id, Math.max(last, newest.get(id) ?? 0));
+		}
+		let activity = previous?.activity;
+		if (fresh) activity = {
+			id: fresh.id,
+			expiresAt: Date.now() + 8e3
+		};
+		else if (activity && !cache.get(activity.id)) activity = void 0;
+		source = {
+			status: partial ? "partial" : boxes.every((box) => box.paused) ? "paused" : "ready",
+			multiple: boxes.length > 1,
+			messages,
+			cache,
+			newest,
+			limit,
+			history: hasMore ? "more" : "end",
+			activity
+		};
+		if (!messages.length) return closePanel();
+		if (reading.selected && !cache.get(reading.selected)) reading.selected = void 0;
+		const filter = reading.archive?.filter;
+		if (filter && !messages.some((m) => groupKey(m) === filter)) reading.archive = {};
+	} catch {
+		if (current === generation) reset("failed");
+	}
+}
+async function older() {
+	if (typeof source !== "object" || source.history !== "more") return;
+	source.history = "loading";
+	source.limit += 30;
+	$metrix.invalidate();
+	await refresh();
+}
+function mark(items) {
+	if (typeof source !== "object") return;
+	for (const m of items) read.add(m.id);
+	if (source.activity && read.has(source.activity.id)) source.activity = void 0;
+	if (read.size > 500) {
+		for (const id of read) if (!source.cache.has(id)) read.delete(id);
+	}
+	try {
+		localStorage.setItem("read", JSON.stringify([...read]));
+	} catch {
+		$metrix.toast(zh ? "无法保存已读状态" : "Couldn’t save read status");
+	}
+	$metrix.invalidate();
+}
+function reader() {
+	const data = typeof source === "object" ? source : void 0;
+	const messages = data?.messages ?? [];
+	const session = reading;
+	const { archive, order } = session;
+	const groups = threads(messages, read, order);
+	const filter = archive?.filter ? groups.find((g) => g.key === archive.filter) : void 0;
+	const pinned = session.selected && messages.find((m) => m.id === session.selected);
+	const group = filter ?? (pinned ? groups.find((g) => g.items.includes(pinned)) : groups.at(0));
+	const selected = pinned || group?.lead;
+	const feed = archive ? filter?.items ?? messages : group?.items ?? [];
+	const index = selected ? feed.indexOf(selected) : -1;
+	const activity = data?.activity && data.activity.expiresAt > Date.now() ? data.activity : void 0;
+	function markInPanel(items) {
+		session.order ??= new Map(groups.map((g, i) => [g.key, i]));
+		mark(items);
+	}
+	function select(m) {
+		session.selected = m.id;
+		if (archive) archive.reveal = m.id;
+		markInPanel([m]);
+	}
+	async function copy(m, inPanel) {
+		try {
+			await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([m.copy], { type: "text/plain" }) })]);
+		} catch {
+			$metrix.toast(zh ? "复制失败" : "Couldn’t copy");
+			return;
+		}
+		if (inPanel) markInPanel([m]);
+		else mark([m]);
+		$metrix.toast(zh ? "已复制" : "Copied");
+	}
+	return {
+		zh,
+		status: typeof source === "string" ? source : source.status,
+		history: data?.history ?? "end",
+		multiple: data?.multiple,
+		messages,
+		groups,
+		read,
+		selected,
+		group,
+		archive,
+		filter,
+		feed,
+		index,
+		page: (step) => select(feed[(index + feed.length + step) % feed.length]),
+		count: groups.reduce((sum, g) => sum + g.unread, 0),
+		urgent: groups.some((g) => g.unread && priority(g.lead) > 1),
+		activity,
+		notification: activity ? messages.find((m) => m.id === activity.id) : messages.at(0),
+		refresh,
+		older,
+		select,
+		copy,
+		markAll: () => markInPanel(messages),
+		selectGroup(g) {
+			if (archive) archive.filter = g.key;
+			select(g.lead);
+		},
+		showAll: () => {
+			session.archive = {};
+			$metrix.invalidate();
+		},
+		toggleArchive: () => {
+			if (!archive) session.selected = selected?.id;
+			session.archive = archive ? void 0 : {};
+			$metrix.invalidate();
+		},
+		channelVisible: (visible) => {
+			if (visible && archive?.reveal && archive.reveal === selected?.id) {
+				delete archive.reveal;
+				$metrix.invalidate();
+			}
+		}
+	};
+}
+// src/ui.ts
+function h(type, props, ...children) {
+	return {
+		type,
+		props,
+		children: children.flat().filter(Boolean)
+	};
+}
+var row = (props, ...children) => h("Row", {
+	alignItems: "center",
+	gap: 8,
+	...props
+}, ...children);
+var text = (value, props = {}) => h("Text", {
+	text: value,
+	textColor: "#FAFAFA",
+	fontSize: 13,
+	singleLine: true,
+	minWidth: 0,
+	ellipsis: "…",
+	...props
+});
+var muted = "#B1B1B6";
+var scrollFade = {
+	angle: 180,
+	stops: [
+		{
+			at: 0,
+			color: "#FFFFFF00"
+		},
+		{
+			at: .055,
+			color: "#FFFFFF"
+		},
+		{
+			at: .945,
+			color: "#FFFFFF"
+		},
+		{
+			at: 1,
+			color: "#FFFFFF00"
+		}
+	]
+};
+var scrollbarStyle = {
+	trackWidth: 6,
+	thumbWidth: 3,
+	radius: 2,
+	thumb: "#FFFFFF50"
+};
+var mono = {
+	font: "monospace",
+	fontSize: 11,
+	textColor: muted,
+	shrink: 0
+};
+var gradient = (from, to, angle = 180) => ({
+	from,
+	to,
+	angle
+});
+var spacer = () => h("Spacer", {});
+var well = {
+	background: "#070708",
+	borderWidth: 1,
+	borderLinearGradient: gradient("#070708", "#515154"),
+	insetShadow: [
+		0,
+		2,
+		4,
+		0,
+		"#000000CC"
+	]
+};
+var center = {
+	alignItems: "center",
+	justify: "center"
+};
+var keycap = {
+	borderWidth: 1,
+	borderLinearGradient: gradient("#59595C", "#1D1D1F"),
+	linearGradient: gradient("#39393C", "#242426"),
+	shadow: [
+		0,
+		2,
+		3,
+		0,
+		"#000000D0"
+	],
+	cursor: "pointer",
+	hover: { linearGradient: gradient("#505054", "#343438") },
+	pressed: {
+		linearGradient: gradient("#18181B", "#2E2E31"),
+		insetShadow: [
+			0,
+			2,
+			3,
+			0,
+			"#00000099"
+		],
+		transform: { translate: [0, 1.5] }
+	},
+	focusVisible: { borderColor: "#FFFFFF" }
+};
+var header = {
+	fillWidth: true,
+	paddingX: 5,
+	height: 42,
+	shrink: 0
+};
+function key(key, onClick, props, content) {
+	return h("ButtonBase", {
+		...keycap,
+		...center,
+		key,
+		onClick,
+		...props
+	}, content);
+}
+function button(name, label, onClick, disabled = false) {
+	const size = name === "refresh-line" ? 32 : 39;
+	return h("Box", {
+		...well,
+		...center,
+		width: size + 6,
+		height: size + 6,
+		radius: 32,
+		shrink: 0
+	}, key(name, onClick, {
+		label,
+		tooltip: label,
+		width: size,
+		height: size,
+		radius: 30,
+		disabled,
+		opacity: disabled ? .42 : 1
+	}, h("Icon", {
+		name: "ri:" + name,
+		width: 19,
+		height: 19,
+		fontSize: 19,
+		textColor: "#FAFAFA"
+	})));
+}
+function lamp(urgent, idle = "#18181A") {
+	return h("Box", {
+		width: 9,
+		height: 9,
+		radius: 5,
+		shrink: 0,
+		background: urgent ? "#D71921" : idle,
+		borderWidth: 1,
+		borderColor: urgent ? "#FF484E" : "#080809",
+		shadow: urgent ? [
+			0,
+			0,
+			9,
+			1,
+			"#D7192199"
+		] : [
+			0,
+			1,
+			0,
+			0,
+			"#FFFFFF35"
+		]
+	});
+}
+function clock(time, today) {
+	const date = new Date(time);
+	const pad = (v) => String(v).padStart(2, "0");
+	return date.toDateString() === today ? pad(date.getHours()) + ":" + pad(date.getMinutes()) : pad(date.getMonth() + 1) + "/" + pad(date.getDate());
+}
+function screen(s) {
+	const t = (en, cn) => s.zh ? cn : en;
+	const label = (m) => m.group ? (s.multiple ? m.boxName + " / " : "") + m.group : m.boxName;
+	const now = Date.now();
+	const more = s.history !== "end";
+	const loading = s.history === "loading";
+	const olderLabel = loading ? t("Loading…", "正在载入…") : t("Load older messages", "加载更早的消息");
+	const info = {
+		loading: t("Checking inboxes…", "正在读取收件箱…"),
+		setup: t("Bind an inbox in Bark settings.", "在 Bark 设置中绑定收件箱。"),
+		plus: t("Inbox requires Metrix.Bar Plus.", "收件箱需要 Metrix.Bar Plus。"),
+		failed: t("Couldn’t load your inboxes.", "无法读取收件箱。"),
+		partial: t("Some messages couldn’t load.", "部分消息未能载入。"),
+		paused: t("Receiving is paused.", "已暂停接收新消息。"),
+		ready: more ? t("No recent Bark pushes", "最近未找到 Bark 推送") : t("Waiting for a Bark push", "等待 Bark 推送")
+	}[s.status];
+	const dialAction = s.archive ? t("Close messages", "收起消息") : t("All messages", "全部消息");
+	const enclosure = {
+		theme: "dark",
+		height: s.selected ? 336 + Math.min(3, Math.ceil(s.groups.length / 2)) * 84 + (s.status === "ready" ? 0 : 25) : 277,
+		shrink: 0,
+		padding: [
+			11,
+			16,
+			16,
+			16
+		],
+		gap: 9,
+		radius: 33,
+		borderWidth: 2,
+		borderLinearGradient: gradient("#68686B", "#101011"),
+		linearGradient: gradient("#353538", "#1B1B1D", 155),
+		insetShadow: [
+			0,
+			1,
+			3,
+			0,
+			"#FFFFFF22"
+		]
+	};
+	const today = new Date(now).toDateString();
+	return {
+		...s,
+		t,
+		label,
+		now,
+		more,
+		loading,
+		olderLabel,
+		info,
+		dialAction,
+		enclosure,
+		clock: (time) => clock(time, today)
+	};
+}
+// src/history.ts
+function timeline(s) {
+	const { filter, feed, t, enclosure, more, loading } = s;
+	const show = (i) => {
+		if (feed[i]) s.select(feed[i]);
+	};
+	const viewport = enclosure.height - 98;
+	const rowHeight = viewport / Math.round(viewport / 68);
+	function historyItem(item) {
+		const current = item === s.selected;
+		const title = item.title || item.subtitle;
+		const unread = !s.read.has(item.id);
+		return h("Box", {
+			key: "item-" + item.id,
+			fillWidth: true,
+			background: well.background,
+			paddingY: 1,
+			cursor: "pointer",
+			onClick: () => s.select(item)
+		}, h("Column", {
+			fillWidth: true,
+			height: rowHeight - 2,
+			justify: "center",
+			padding: [
+				0,
+				12,
+				0,
+				10
+			],
+			gap: 3,
+			radius: 16,
+			background: current ? "#333336" : well.background,
+			hover: { background: current ? "#333336" : "#232325" }
+		}, row({
+			gap: 6,
+			fillWidth: true
+		}, lamp(unread && priority(item) > 1, unread ? "#FFFFFF" : "#242426"), text(s.label(item), {
+			fontSize: 11,
+			textColor: muted,
+			grow: 1
+		}), text(s.clock(item.time), mono)), text((title || item.preview).slice(0, 140), {
+			fontSize: 14,
+			fontWeight: unread ? 600 : 450,
+			fillWidth: true
+		}), title && text(item.preview, {
+			fontSize: 12,
+			textColor: "#B1B1B6",
+			fillWidth: true
+		})));
+	}
+	return h("Themed", {
+		...enclosure,
+		key: "history",
+		width: 348
+	}, row(header, filter && key("show-all", s.showAll, {
+		paddingX: 13,
+		height: 28,
+		radius: 15
+	}, text(t("All", "全部"), { fontSize: 12 })), text(filter ? s.label(filter.lead) : t("All messages", "全部消息"), {
+		fontSize: 16,
+		fontWeight: 600,
+		grow: 1
+	}), text(String(feed.length) + (more && !filter ? "+" : ""), mono), key("close-history", s.toggleArchive, {
+		width: 32,
+		height: 32,
+		radius: 17,
+		label: s.dialAction,
+		tooltip: s.dialAction
+	}, text("×", { fontSize: 20 }))), h("Column", {
+		...well,
+		radius: 24,
+		padding: 7,
+		fillWidth: true,
+		grow: 1,
+		minHeight: 0
+	}, h("List", {
+		key: "timeline-" + (filter?.key ?? "all"),
+		scrollbarStyle,
+		scrollbarInsets: [10, 0],
+		fillWidth: true,
+		grow: 1,
+		minHeight: 0,
+		value: s.index,
+		onChange: show,
+		onSubmit: show,
+		...more && !loading ? {
+			nearEnd: 3,
+			onEndReached: s.older
+		} : {}
+	}, feed.map(historyItem), more && h("Box", {
+		background: well.background,
+		fillWidth: true
+	}, h("ButtonBase", {
+		key: "older",
+		height: 40,
+		fillWidth: true,
+		radius: 16,
+		...center,
+		hover: { background: "#232325" },
+		disabled: loading,
+		onClick: s.older
+	}, text(s.olderLabel, {
+		textColor: "#B1B1B6",
+		fontSize: 12
+	}))))));
+}
+// src/matrix.ts
+var dots = {
+	B: [
+		30,
+		17,
+		17,
+		30,
+		17,
+		17,
+		30
+	],
+	A: [
+		14,
+		17,
+		17,
+		31,
+		17,
+		17,
+		17
+	],
+	R: [
+		30,
+		17,
+		17,
+		30,
+		20,
+		18,
+		17
+	],
+	K: [
+		17,
+		18,
+		20,
+		24,
+		20,
+		18,
+		17
+	],
+	0: [
+		14,
+		17,
+		17,
+		17,
+		17,
+		17,
+		14
+	],
+	1: [
+		4,
+		12,
+		4,
+		4,
+		4,
+		4,
+		14
+	],
+	2: [
+		14,
+		17,
+		1,
+		2,
+		4,
+		8,
+		31
+	],
+	3: [
+		30,
+		1,
+		1,
+		14,
+		1,
+		1,
+		30
+	],
+	4: [
+		2,
+		6,
+		10,
+		18,
+		31,
+		2,
+		2
+	],
+	5: [
+		31,
+		16,
+		16,
+		30,
+		1,
+		1,
+		30
+	],
+	6: [
+		14,
+		16,
+		16,
+		30,
+		17,
+		17,
+		14
+	],
+	7: [
+		31,
+		1,
+		2,
+		4,
+		8,
+		8,
+		8
+	],
+	8: [
+		14,
+		17,
+		17,
+		14,
+		17,
+		17,
+		14
+	],
+	9: [
+		14,
+		17,
+		17,
+		15,
+		1,
+		1,
+		14
+	]
+};
+function dot(x, y, radius, color) {
+	return {
+		op: "circle",
+		x,
+		y,
+		radius,
+		color
+	};
+}
+function matrix(value, pitch, x, y, color) {
+	return Array.from(value).flatMap((c, i) => dots[c].flatMap((bits, row) => Array.from({ length: 5 }, (_, col) => dot(x + (6 * i + col) * pitch, y + row * pitch, pitch * .4, bits & 16 >> col ? color : "#FFFFFF0A"))));
+}
+function art(key, width, height, commands, label) {
+	return {
+		type: "Canvas",
+		props: {
+			key,
+			width,
+			height,
+			shrink: 0,
+			ignoreInput: true,
+			commands,
+			...label ? { label } : {}
+		}
+	};
+}
+var wordmark = art("wordmark", 76, 24, matrix("BARK", 3.25, 2, 2, "#FAFAFA"), "Bark");
+var grille = art("speaker", 65, 20, Array.from({ length: 52 }, (_, i) => {
+	const x = i % 13 * 5 + 2;
+	const y = Math.floor(i / 13) * 5 + 2;
+	return [
+		dot(x, y + .7, 1.6, "#FFFFFF30"),
+		dot(x, y, 1.6, "#080809"),
+		dot(x, y + .3, 1, "#111113")
+	];
+}).flat());
+function meter(key, items, now, active, wide) {
+	const commands = rhythm(items, now).flatMap((n, i) => Array.from({ length: 3 }, (_, j) => dot(i * (wide ? 9.5 : 3.5) + 2, 10 - j * 4, 1.15, n > j ? active ? "#101011" : "#FFFFFF" : active ? "#00000025" : "#FFFFFF26")));
+	return art(key, wide ? 280 : 106, 12, commands);
+}
+function dial(key, bins, unread, small = false) {
+	const size = small ? 74 : 118;
+	const r = size / 2;
+	const digits = String(unread).padStart(2, "0");
+	const pitch = Math.min(small ? 3 : 4.8, size * .59 / (digits.length * 6 - 1));
+	const commands = [];
+	for (const [i, n] of bins.entries()) {
+		const angle = (i + .5) * Math.PI / 15;
+		const point = (offset, radius) => {
+			const a = angle + offset;
+			return [r + Math.sin(a) * r * radius, r - Math.cos(a) * r * radius];
+		};
+		if (n) {
+			const [x, y] = point(0, .81);
+			for (let layer = 1; layer <= 12; layer++) commands.push(dot(x, y, r * (.055 + layer * .011), layer < 6 ? "#FFFFFF0A" : "#FFFFFF03"));
+		}
+		const edge = (d) => [point(-.078, d), point(.078, d)];
+		const [a, b] = edge(.858);
+		const [c, d] = edge(.762);
+		commands.push({
+			op: "path",
+			path: [
+				["M", ...a],
+				["L", ...b],
+				["L", ...d],
+				["L", ...c],
+				["Z"]
+			],
+			width: 0,
+			color: n > 1 ? "#FFFFFF" : n ? "#E6E6E8" : "#38383C"
+		});
+	}
+	commands.push(...matrix(digits, pitch, r - (3 * digits.length - 1) * pitch, r - 3 * pitch, unread ? "#FFFFFF" : "#929295"));
+	return art(key, size, size, commands, digits);
+}
+// src/readout.ts
+function body(m, compact) {
+	if (!m.markdown) return text(m.body, {
+		fontSize: 14,
+		singleLine: false,
+		wrap: true,
+		textColor: "#D5D5D9",
+		selectable: true,
+		...compact ? { maxLines: 3 } : {}
+	});
+	const content = h("Markdown", {
+		key: "body-" + m.id,
+		content: m.markdown,
+		fontSize: 14,
+		lineHeight: 1.2,
+		wrapCode: true,
+		fillWidth: true,
+		minWidth: 0
+	});
+	return compact ? h("Scroll", {
+		key: "preview-" + m.id,
+		fillWidth: true,
+		maxHeight: 130,
+		scrollbarStyle,
+		maskLinearGradient: scrollFade
+	}, h("Box", {
+		fillWidth: true,
+		padding: [
+			7,
+			6,
+			7,
+			0
+		]
+	}, content)) : content;
+}
+function readout(s, m, compact = false) {
+	const { clock, t } = s;
+	const label = s.label(m);
+	const urgent = priority(m) > 1;
+	const url = compact ? void 0 : m.url;
+	const title = m.title || m.subtitle;
+	return h("Column", {
+		key: m.id,
+		gap: 6,
+		padding: [
+			8,
+			compact ? 0 : 6,
+			8,
+			6
+		],
+		fillWidth: true
+	}, row({
+		fillWidth: true,
+		gap: 6
+	}, urgent && lamp(!s.read.has(m.id)), text(label, {
+		fontSize: 12,
+		fontWeight: 550,
+		textColor: muted,
+		grow: 1,
+		tooltip: label
+	}), text(clock(m.time), mono)), title && text(title, {
+		fontSize: compact ? 16 : 18,
+		fontWeight: 600,
+		singleLine: false,
+		wrap: true,
+		...compact ? { maxLines: 2 } : {}
+	}), m.title && m.subtitle && text(m.subtitle, {
+		fontWeight: 500,
+		singleLine: compact,
+		wrap: !compact,
+		fillWidth: true
+	}), body(m, compact), (urgent || url) && row({
+		gap: 6,
+		fillWidth: true
+	}, urgent && text(m.level === "critical" ? t("Urgent", "紧急") : t("Time sensitive", "时效"), {
+		fontSize: 11,
+		shrink: 0
+	}), urgent && url && spacer(), url && h("Link", {
+		text: url.host,
+		url: url.href,
+		tooltip: url.href,
+		textColor: "#DADADD",
+		minWidth: 0,
+		singleLine: true,
+		ellipsis: "…",
+		fontSize: 11
+	})));
+}
+// src/views.ts
+var light = gradient("#FCFCFC", "#CFCFD2");
+var activeKey = {
+	...keycap,
+	linearGradient: light,
+	borderColor: "#FFFFFF",
+	hover: { linearGradient: light },
+	pressed: { linearGradient: gradient("#BDBDC0", "#E4E4E6") }
+};
+function view(reader) {
+	const s = screen(reader);
+	const { t, count, selected, now, info, enclosure, dialAction, urgent } = s;
+	function copy(m, inPanel = true) {
+		return button("file-copy-line", t("Copy", "复制"), () => s.copy(m, inPanel));
+	}
+	const hour = t("Last hour · 2 min per segment", "最近一小时 · 每段 2 分钟");
+	const bins = rhythm(s.messages, now);
+	const face = row({
+		...well,
+		background: "#000000",
+		height: 182,
+		radius: 26,
+		padding: [
+			12,
+			17,
+			12,
+			8
+		],
+		gap: 5,
+		fillWidth: true,
+		shrink: 0
+	}, h("Column", {
+		key: "toggle-history",
+		alignItems: "center",
+		gap: 0,
+		shrink: 0,
+		...selected ? {
+			role: "button",
+			label: dialAction,
+			tooltip: dialAction + " · " + hour,
+			cursor: "pointer",
+			onClick: s.toggleArchive,
+			hover: { background: "#161618" },
+			radius: 20,
+			pressed: { opacity: .72 }
+		} : {}
+	}, dial("glyph", bins, count), text(t("UNREAD", "未读"), {
+		...mono,
+		letterSpacing: 1.5
+	})), selected ? h("Scroll", {
+		key: "read-" + selected.id,
+		grow: 1,
+		minWidth: 0,
+		maxHeight: 152,
+		scrollbarStyle,
+		maskLinearGradient: scrollFade
+	}, readout(s, selected)) : h("Column", {
+		gap: 10,
+		grow: 1,
+		minWidth: 0
+	}, text(info, {
+		fontSize: 17,
+		fontWeight: 600,
+		singleLine: false,
+		wrap: true
+	}), (s.status === "setup" || s.more) && key(s.more ? "browse-older" : "bind", s.more ? s.older : () => $metrix.settings.open({ section: "inbox" }), {
+		radius: 21,
+		height: 36,
+		disabled: s.loading
+	}, text(s.more ? s.olderLabel : t("Choose inbox", "选择收件箱"))), !s.more && s.status === "ready" && text(t("Send a Bark push to your Inbox Webhook.", "向收件箱 Webhook 发送 Bark 推送。"), {
+		textColor: "#B1B1B6",
+		singleLine: false,
+		wrap: true
+	})));
+	function controls(m) {
+		const { feed, index } = s;
+		const length = feed.length;
+		return row({
+			fillWidth: true,
+			height: 56,
+			shrink: 0
+		}, copy(m), button("check-line", t("Mark as read", "标为已读"), () => s.select(m), s.read.has(m.id)), button("check-double-line", t("Mark all as read", "全部标为已读"), s.markAll, count === 0), spacer(), button("arrow-left-s-line", t("Newer", "较新一条"), () => s.page(-1), length === 1), text(index + 1 + " / " + length, mono), button("arrow-right-s-line", t("Older", "较早一条"), () => s.page(1), length === 1));
+	}
+	function channel(g) {
+		const active = g === s.group;
+		const wide = s.groups.length % 2 === 1 && g === s.groups.at(-1);
+		const m = g.lead;
+		const id = g.items[0].id;
+		const name = s.label(m);
+		const ink = active ? "#101011" : "#FAFAFA";
+		return h("Box", {
+			...well,
+			key: "channel-" + id,
+			height: 78,
+			radius: 23,
+			padding: 3,
+			columnSpan: wide ? 2 : 1,
+			...active && s.groups.length > 6 && s.archive?.reveal === selected?.id ? {
+				scrollIntoView: true,
+				onInView: s.channelVisible
+			} : {}
+		}, h("Column", {
+			key: "group-" + id,
+			radius: 19,
+			padding: [9, 12],
+			fillWidth: true,
+			height: 70,
+			gap: 8,
+			...active ? activeKey : keycap,
+			label: name,
+			role: "button",
+			tooltip: name + " · " + (m.title || m.preview).slice(0, 120) + " · " + hour,
+			onClick: () => s.selectGroup(g)
+		}, row({
+			fillWidth: true,
+			gap: 5
+		}, text(name, {
+			textColor: ink,
+			grow: 1,
+			fontSize: 14,
+			fontWeight: 600
+		}), text(s.clock(m.time), {
+			...mono,
+			textColor: active ? "#444447" : muted
+		})), row({
+			fillWidth: true,
+			gap: 3
+		}, meter("ticks-" + m.id, g.items, now, active, wide), spacer(), text(String(g.unread).padStart(2, "0"), {
+			...mono,
+			fontWeight: 600,
+			textColor: ink
+		}))));
+	}
+	const header$1 = row(header, wordmark, spacer(), grille, spacer(), button("refresh-line", t("Refresh", "刷新"), s.refresh));
+	const receiver = h("Themed", {
+		...enclosure,
+		width: 400,
+		key: "receiver"
+	}, header$1, face, selected && controls(selected), selected && s.status !== "ready" && text(info, {
+		fontSize: 12,
+		textColor: "#B1B1B6"
+	}), selected && h("Scroll", {
+		grow: 1,
+		fillWidth: true,
+		minHeight: 0,
+		scrollbarStyle
+	}, h("Grid", {
+		columns: 2,
+		gap: 6,
+		fillWidth: true
+	}, s.groups.map(channel))));
+	const panel = s.archive ? row({
+		key: "expanded",
+		width: 756,
+		height: enclosure.height,
+		gap: 8
+	}, receiver, timeline(s)) : receiver;
+	function notch() {
+		if ($metrix.platform === "linux") return;
+		const m = s.notification;
+		const expanded = row({
+			gap: 14,
+			padding: 8,
+			fillWidth: true
+		}, dial("notch-dial", bins, count, true), m ? h("Column", {
+			grow: 1,
+			minWidth: 0
+		}, readout(s, m, true)) : text(info, { grow: 1 }), m && copy(m, false));
+		return {
+			minimal: lamp(urgent, count ? "#FFFFFF" : "#737378"),
+			compact: {
+				leading: lamp(urgent, count ? "#FFFFFF" : "#737378"),
+				trailing: text(String(count), {
+					...mono,
+					textColor: count ? "#FFFFFF" : muted
+				})
+			},
+			expanded,
+			activity: s.activity
+		};
+	}
+	return {
+		tray: {
+			icon: "ri:broadcast-line",
+			title: count ? String(count) : "",
+			tooltip: "Bark",
+			error: ["failed", "partial"].includes(s.status) ? info : void 0
+		},
+		panel,
+		notch: notch()
+	};
+}
+// src/index.ts
+async function scheduled(env) {
+	if (env.reason === "initial") initialize(await $metrix.system("app.locale"));
+	await refresh();
+}
+async function event(name, payload) {
+	if (name === "inboxchange" || name === "subscription") await refresh();
+	if (name === "panel" && !payload?.open) closePanel();
+}
+function render() {
+	return view(reader());
+}
+var src_default = {
+	scheduled,
+	event,
+	render
+};
+export { src_default as default, event, render, scheduled };
+
+]]></script>
+</bar>

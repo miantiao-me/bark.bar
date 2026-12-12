@@ -1,0 +1,10 @@
+node_modules/
+pnpm-lock.yaml
+/dist/*
+!/dist/bark.bar
+.env
+.env.*
+!.env.example
+.DS_Store
+coverage/
+.vite/
