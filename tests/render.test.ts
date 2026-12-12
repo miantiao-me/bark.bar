@@ -21,6 +21,21 @@ function find(node: Node, key: string): Node | undefined {
 
 async function setup() {
   const storage = new Map<string, string>();
+  const alerts: { title: string; body: string; tag: string }[] = [];
+  vi.stubGlobal(
+    "Notification",
+    class {
+      tag: string;
+      constructor(title: string, options: { body: string; tag: string }) {
+        this.tag = options.tag;
+        alerts.push({ title, ...options });
+      }
+      close() {
+        const index = alerts.findIndex((alert) => alert.tag === this.tag);
+        if (index >= 0) alerts.splice(index, 1);
+      }
+    },
+  );
   const list = [entry(2), entry(1)];
   const read = vi.fn<Inbox["read"]>(async (_box: string, n: number) =>
     new TextEncoder().encode(
@@ -33,6 +48,7 @@ async function setup() {
     caniuse: vi.fn<typeof $metrix.caniuse>(async () => true),
     subscription: () => "plus",
     inbox: { boxes: async () => [box], list: async () => list, read },
+    panel: { open: vi.fn<typeof $metrix.panel.open>().mockResolvedValue(undefined) },
     invalidate: vi.fn<typeof $metrix.invalidate>(),
     toast: vi.fn<typeof $metrix.toast>(),
   };
@@ -45,6 +61,7 @@ async function setup() {
   await app.scheduled({ reason: "initial" });
   return {
     app,
+    alerts,
     host,
     storage,
     list,
@@ -52,6 +69,123 @@ async function setup() {
       (find(app.render().panel, key)!.props.onClick as () => void | Promise<void>)(),
   };
 }
+
+test("a burst announces only the newest non-passive push and a click selects it across groups", async () => {
+  const { app, alerts, host, list, click, storage } = await setup();
+  assert.equal(alerts.length, 0);
+  await click("toggle-history");
+  await click("group-main:2");
+  list.unshift(entry(5), entry(4), entry(3));
+  host.inbox.read.mockImplementation(async (_, seq) =>
+    new TextEncoder().encode(
+      seq === 5
+        ? "body=quiet&level=passive"
+        : seq === 4
+          ? "group=CI&title=Deploy&markdown=**Ready**&copy=secret"
+          : "body=earlier&level=critical",
+    ),
+  );
+  await app.event("inboxchange");
+  await app.scheduled({ reason: "interval" });
+  assert.deepEqual(alerts, [{ title: "2 条新消息 · CI · Deploy", body: "Ready", tag: "main:4" }]);
+  assert.ok(find(app.render().panel, "read-main:1"));
+  assert.equal(host.panel.open.mock.calls.length, 0);
+  list.unshift(entry(6));
+  await app.event("inboxchange");
+  await app.event("system", { type: "notification.click", tag: alerts[0].tag });
+  assert.equal(host.panel.open.mock.calls.length, 1);
+  assert.ok(find(app.render().panel, "timeline-all"));
+  assert.ok(find(app.render().panel, "read-main:4"));
+  assert.equal(storage.get("read"), '["main:1","main:4"]');
+  assert.deepEqual(
+    alerts.map((n) => n.tag),
+    ["main:6"],
+  );
+});
+
+test("system alerts follow the setting independently of the notch and do not replay", async () => {
+  const { app, alerts, host, list } = await setup();
+  const toggle = (notify: boolean) =>
+    app.scheduled({ reason: "inputs-changed", inputs: { notify } });
+  await toggle(false);
+  list.unshift(entry(3));
+  await app.event("inboxchange");
+  assert.equal(app.render().notch?.activity?.id, "main:3");
+  await toggle(true);
+  list.unshift(entry(4));
+  await app.event("inboxchange");
+  assert.equal(alerts.length, 0);
+  host.platform = "linux";
+  list.unshift(entry(5));
+  await app.event("inboxchange");
+  assert.deepEqual(alerts, [{ title: "Main", body: "message5", tag: "main:5" }]);
+  assert.equal(app.render().notch, undefined);
+  await toggle(false);
+  assert.equal(alerts.length, 0);
+  await app.event("system", { type: "notification.click", tag: "main:5" });
+  assert.equal(host.panel.open.mock.calls.length, 0);
+});
+
+test("notification and panel errors leave the inbox usable and the message unread", async () => {
+  const { app, alerts, host, list, storage } = await setup();
+  list.unshift(entry(3));
+  await app.event("inboxchange");
+  host.panel.open.mockRejectedValueOnce(new Error("Unavailable"));
+  await app.event("system", { type: "notification.click", tag: alerts[0].tag });
+  assert.equal(storage.has("read"), false);
+  vi.stubGlobal(
+    "Notification",
+    class {
+      constructor() {
+        throw new Error("Denied");
+      }
+    },
+  );
+  list.unshift(entry(5));
+  await app.event("inboxchange");
+  assert.equal(app.render().tray.title, "4");
+  assert.equal(app.render().notch?.activity?.id, "main:5");
+  assert.equal(app.render().tray.error, undefined);
+});
+
+test("long group names leave room for a title in a Windows tray notification", async () => {
+  const { app, host, alerts, list } = await setup();
+  host.platform = "windows";
+  list.unshift(entry(3));
+  host.inbox.read.mockResolvedValueOnce(
+    new TextEncoder().encode(
+      JSON.stringify({
+        group: "🚀".repeat(30),
+        title: "Deploy\n" + "📦".repeat(30),
+        body: "Done\n\nAll regions",
+      }),
+    ),
+  );
+  await app.event("inboxchange");
+  const [{ title, body }] = alerts;
+  assert.ok(title.length <= 63);
+  assert.match(title, /^🚀+… · Deploy 📦+…$/u);
+  assert.equal(body, "Done All regions");
+});
+
+test("continued arrivals retire old notifications and losing access withdraws the rest", async () => {
+  const { app, host, list, alerts, click } = await setup();
+  for (let i = 3; i <= 33; i++) list.unshift(entry(i));
+  await app.event("inboxchange");
+  await click("toggle-history");
+  await click("older");
+  for (let i = 34; i <= 103; i++) {
+    list.unshift(entry(i));
+    await app.event("inboxchange");
+    assert.ok(alerts.length < 64);
+  }
+  assert.equal(alerts.at(-1)?.tag, "main:103");
+  await app.event("system", { type: "notification.click", tag: "main:33" });
+  assert.equal(host.panel.open.mock.calls.length, 0);
+  host.caniuse.mockResolvedValue(false);
+  await app.event("subscription");
+  assert.equal(alerts.length, 0);
+});
 
 test("preview is unread, explicit navigation persists only IDs and a new push leaves selection intact", async () => {
   const { app, storage, list, click, host } = await setup();
@@ -181,7 +315,7 @@ test("opening history keeps the pager, sorts by time, filters by channel and ope
 });
 
 test("scrolling beyond 100 entries keeps the current message, deduplicates loads and does not announce history", async () => {
-  const { list, host } = await setup();
+  const { list, host, alerts } = await setup();
   for (let i = 3; i <= 107; i++) list.unshift(entry(i));
   host.inbox.list = async (_id?: string, options?: { limit: number; before?: number }) =>
     list.filter((m) => m.seq < (options?.before ?? Infinity)).slice(0, options?.limit);
@@ -202,6 +336,7 @@ test("scrolling beyond 100 entries keeps the current message, deduplicates loads
   assert.ok(find(panel(), "read-main:107"));
   assert.ok(!find(panel(), "older"));
   assert.equal(session.render().notch?.activity, undefined);
+  assert.equal(alerts.length, 0);
   assert.equal(host.inbox.read.mock.calls.length, 109);
 });
 
@@ -290,7 +425,7 @@ test("a form push renders in the reader and notch without embedding sender image
 });
 
 test("a failed first listing stays silent on recovery, then announces new deliveries", async () => {
-  const { app, host, list } = await setup();
+  const { app, host, list, alerts } = await setup();
   const archive = { ...box, id: "archive" };
   host.inbox.boxes = async () => [box, archive];
   let unavailable = true;
@@ -305,9 +440,14 @@ test("a failed first listing stays silent on recovery, then announces new delive
   await app.event("inboxchange");
   assert.equal(app.render().tray.title, "3");
   assert.equal(app.render().notch?.activity, undefined);
+  assert.equal(alerts.length, 0);
   list.unshift(entry(11));
   await app.event("inboxchange");
   assert.equal(app.render().notch?.activity?.id, "main:11");
+  assert.deepEqual(
+    alerts.map((alert) => alert.tag),
+    ["main:11"],
+  );
 });
 
 test("a filtered reader stays in its group when the selected message drops out", async () => {

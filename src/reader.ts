@@ -1,4 +1,4 @@
-import { groupKey, priority, threads, type Group, type Message } from "./bark.ts";
+import { groupKey, groupLabel, priority, threads, type Group, type Message } from "./bark.ts";
 import { load, pageSize } from "./inbox.ts";
 
 type Unavailable = "loading" | "setup" | "plus" | "failed";
@@ -20,6 +20,66 @@ let reading: Reading = {};
 let generation = 0;
 let zh = false;
 let read = new Set<string>();
+let notify = true;
+const alerts = new Map<string, Notification>();
+
+function dismiss(id: string) {
+  alerts.get(id)?.close();
+  alerts.delete(id);
+}
+
+function clearAlerts() {
+  for (const id of alerts.keys()) dismiss(id);
+}
+
+export function setNotifications(enabled: boolean) {
+  notify = enabled;
+  if (!enabled) clearAlerts();
+}
+
+// Windows reserves 64 UTF-16 units for the title, including the terminator.
+function shorten(text: string, limit: number) {
+  if (text.length <= limit) return text;
+  return text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "") + "…";
+}
+
+function announce(fresh: Message[], multiple: boolean) {
+  if (!notify || !fresh.length || typeof Notification !== "function") return;
+  const [m] = fresh;
+  const count = fresh.length > 1 ? fresh.length + (zh ? " 条新消息" : " new messages") : "";
+  const group = shorten(groupLabel(m, multiple), 32);
+  const title = [count, group, m.title || m.subtitle]
+    .filter(Boolean)
+    .join(" · ")
+    .replace(/\s+/g, " ");
+  try {
+    // The host retains notifications even after the OS hides them. Keep at most one page.
+    if (alerts.size >= pageSize) dismiss(alerts.keys().next().value!);
+    alerts.set(
+      m.id,
+      new Notification(shorten(title, 63), {
+        body: m.preview.replace(/\s+/g, " ").trim(),
+        tag: m.id,
+      }),
+    );
+  } catch {
+    // System notification permissions must not affect inbox access.
+  }
+}
+
+export async function openNotification(id: string) {
+  if (!alerts.has(id)) return;
+  try {
+    await $metrix.panel.open();
+  } catch {
+    return;
+  }
+  const s = reader();
+  const message = s.messages.find((m) => m.id === id);
+  if (!message) return;
+  if (s.archive && s.filter && s.filter.key !== groupKey(message)) delete s.archive.filter;
+  s.select(message);
+}
 
 export function initialize(locale: string) {
   zh = /^zh(?:$|-(?:hans|cn|sg)(?:-|$))/i.test(locale);
@@ -35,6 +95,7 @@ export function closePanel() {
 }
 
 function reset(status: Unavailable) {
+  clearAlerts();
   source = status;
   closePanel();
 }
@@ -57,7 +118,7 @@ export async function refresh() {
     if (!boxes.length) return reset("setup");
 
     // A failed first listing has no baseline. A successful empty listing has sequence zero.
-    const fresh = messages.find(
+    const fresh = messages.filter(
       (m) =>
         m.seq > (previous?.newest.get(m.box) ?? Infinity) &&
         m.level !== "passive" &&
@@ -68,7 +129,7 @@ export async function refresh() {
       if (last !== undefined) newest.set(id, Math.max(last, newest.get(id) ?? 0));
     }
     let activity = previous?.activity;
-    if (fresh) activity = { id: fresh.id, expiresAt: Date.now() + 8000 };
+    if (fresh.length) activity = { id: fresh[0].id, expiresAt: Date.now() + 8000 };
     else if (activity && !cache.get(activity.id)) activity = undefined;
     source = {
       status: partial ? "partial" : boxes.every((box) => box.paused) ? "paused" : "ready",
@@ -81,6 +142,8 @@ export async function refresh() {
       activity,
     };
 
+    for (const id of alerts.keys()) if (!cache.get(id)) dismiss(id);
+    announce(fresh, source.multiple);
     if (!messages.length) return closePanel();
     if (reading.selected && !cache.get(reading.selected)) reading.selected = undefined;
     const filter = reading.archive?.filter;
@@ -100,7 +163,10 @@ async function older() {
 
 function mark(items: Message[]) {
   if (typeof source !== "object") return;
-  for (const m of items) read.add(m.id);
+  for (const m of items) {
+    read.add(m.id);
+    dismiss(m.id);
+  }
   if (source.activity && read.has(source.activity.id)) source.activity = undefined;
   if (read.size > 500) {
     for (const id of read) if (!source.cache.has(id)) read.delete(id);

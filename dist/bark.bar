@@ -1,4 +1,4 @@
-<bar protocol-version="0" min-app-version="0.4.7" material="transparent" id="bark" title="Bark" version="0.4.0"
+<bar protocol-version="0" min-app-version="0.4.7" open-mode="flyout" window-style="frameless" material="transparent" id="bark" title="Bark" version="0.5.0"
   category="productivity" icon="ri:broadcast-line" notch="true" refresh="5m"
   description="Read Bark notifications by group, preview urgent alerts and browse Markdown reports."
   homepage="https://github.com/miantiao-me/bark.bar" license="Apache-2.0">
@@ -6,6 +6,12 @@
   <permissions>
     <inbox access="read" />
   </permissions>
+  <inputs>
+    <input name="notify" type="bool" label="System notifications" default="true"
+      help="Show the group, title and message preview for new pushes except passive ones.">
+      <locale lang="zh-Hans" label="系统通知" help="收到非静默消息时，显示分组、标题和正文摘要。" />
+    </input>
+  </inputs>
   <docs>1. In dashboard settings, choose a Plus inbox and copy its private Webhook URL from Inbox.
 2. POST JSON or form data to that URL. Try {"group":"Builds","markdown":"**Build #482** passed"}.
 3. Click the unread dial to see all messages. Press a group key to filter them.
@@ -13,7 +19,7 @@
 2. 向该地址 POST JSON 或表单。可以试试 {"group":"应用部署","markdown":"**构建 #482** 已通过"}。
 3. 点击未读灯环查看全部消息，按分组键筛选。</locale>
   </docs>
-  <script apis="app clipboard localStorage"><![CDATA[
+  <script apis="app clipboard localStorage notification"><![CDATA[
 // src/bark.ts
 var priorities = {
 	critical: 3,
@@ -66,6 +72,9 @@ function priority(m) {
 }
 function groupKey(m) {
 	return JSON.stringify([m.box, m.group]);
+}
+function groupLabel(m, multiple) {
+	return m.group ? (multiple ? m.boxName + " / " : "") + m.group : m.boxName;
 }
 function threads(messages, read, order) {
 	const groups = /* @__PURE__ */ new Map();
@@ -167,6 +176,52 @@ var reading = {};
 var generation = 0;
 var zh = false;
 var read = /* @__PURE__ */ new Set();
+var notify = true;
+var alerts = /* @__PURE__ */ new Map();
+function dismiss(id) {
+	alerts.get(id)?.close();
+	alerts.delete(id);
+}
+function clearAlerts() {
+	for (const id of alerts.keys()) dismiss(id);
+}
+function setNotifications(enabled) {
+	notify = enabled;
+	if (!enabled) clearAlerts();
+}
+function shorten(text, limit) {
+	if (text.length <= limit) return text;
+	return text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "") + "…";
+}
+function announce(fresh, multiple) {
+	if (!notify || !fresh.length || typeof Notification !== "function") return;
+	const [m] = fresh;
+	const title = [
+		fresh.length > 1 ? fresh.length + (zh ? " 条新消息" : " new messages") : "",
+		shorten(groupLabel(m, multiple), 32),
+		m.title || m.subtitle
+	].filter(Boolean).join(" · ").replace(/\s+/g, " ");
+	try {
+		if (alerts.size >= 30) dismiss(alerts.keys().next().value);
+		alerts.set(m.id, new Notification(shorten(title, 63), {
+			body: m.preview.replace(/\s+/g, " ").trim(),
+			tag: m.id
+		}));
+	} catch {}
+}
+async function openNotification(id) {
+	if (!alerts.has(id)) return;
+	try {
+		await $metrix.panel.open();
+	} catch {
+		return;
+	}
+	const s = reader();
+	const message = s.messages.find((m) => m.id === id);
+	if (!message) return;
+	if (s.archive && s.filter && s.filter.key !== groupKey(message)) delete s.archive.filter;
+	s.select(message);
+}
 function initialize(locale) {
 	zh = /^zh(?:$|-(?:hans|cn|sg)(?:-|$))/i.test(locale);
 	try {
@@ -179,6 +234,7 @@ function closePanel() {
 	reading = {};
 }
 function reset(status) {
+	clearAlerts();
 	source = status;
 	closePanel();
 }
@@ -193,14 +249,14 @@ async function refresh() {
 		const { boxes, partial, messages, cache, newest, hasMore } = await load($metrix.inbox, previous?.cache, limit);
 		if (current !== generation) return;
 		if (!boxes.length) return reset("setup");
-		const fresh = messages.find((m) => m.seq > (previous?.newest.get(m.box) ?? Infinity) && m.level !== "passive" && !read.has(m.id));
+		const fresh = messages.filter((m) => m.seq > (previous?.newest.get(m.box) ?? Infinity) && m.level !== "passive" && !read.has(m.id));
 		for (const { id } of boxes) {
 			const last = previous?.newest.get(id);
 			if (last !== void 0) newest.set(id, Math.max(last, newest.get(id) ?? 0));
 		}
 		let activity = previous?.activity;
-		if (fresh) activity = {
-			id: fresh.id,
+		if (fresh.length) activity = {
+			id: fresh[0].id,
 			expiresAt: Date.now() + 8e3
 		};
 		else if (activity && !cache.get(activity.id)) activity = void 0;
@@ -214,6 +270,8 @@ async function refresh() {
 			history: hasMore ? "more" : "end",
 			activity
 		};
+		for (const id of alerts.keys()) if (!cache.get(id)) dismiss(id);
+		announce(fresh, source.multiple);
 		if (!messages.length) return closePanel();
 		if (reading.selected && !cache.get(reading.selected)) reading.selected = void 0;
 		const filter = reading.archive?.filter;
@@ -231,7 +289,10 @@ async function older() {
 }
 function mark(items) {
 	if (typeof source !== "object") return;
-	for (const m of items) read.add(m.id);
+	for (const m of items) {
+		read.add(m.id);
+		dismiss(m.id);
+	}
 	if (source.activity && read.has(source.activity.id)) source.activity = void 0;
 	if (read.size > 500) {
 		for (const id of read) if (!source.cache.has(id)) read.delete(id);
@@ -496,7 +557,7 @@ function clock(time, today) {
 }
 function screen(s) {
 	const t = (en, cn) => s.zh ? cn : en;
-	const label = (m) => m.group ? (s.multiple ? m.boxName + " / " : "") + m.group : m.boxName;
+	const label = (m) => groupLabel(m, !!s.multiple);
 	const now = Date.now();
 	const more = s.history !== "end";
 	const loading = s.history === "loading";
@@ -512,7 +573,7 @@ function screen(s) {
 	}[s.status];
 	const dialAction = s.archive ? t("Close messages", "收起消息") : t("All messages", "全部消息");
 	const enclosure = {
-		theme: "dark",
+		theme: "vantablack",
 		height: s.selected ? 336 + Math.min(3, Math.ceil(s.groups.length / 2)) * 84 + (s.status === "ready" ? 0 : 25) : 277,
 		shrink: 0,
 		padding: [
@@ -1135,16 +1196,30 @@ function view(reader) {
 			tooltip: "Bark",
 			error: ["failed", "partial"].includes(s.status) ? info : void 0
 		},
-		panel,
+		panel: {
+			...panel,
+			props: {
+				...panel.props,
+				preferredWidth: s.archive ? 756 : 400,
+				preferredHeight: enclosure.height,
+				resizable: false,
+				shortcuts: {
+					"CmdOrCtrl+R": s.refresh,
+					...selected ? { "CmdOrCtrl+Y": s.toggleArchive } : {}
+				}
+			}
+		},
 		notch: notch()
 	};
 }
 // src/index.ts
 async function scheduled(env) {
+	if (env.inputs) setNotifications(env.inputs.notify !== false);
 	if (env.reason === "initial") initialize(await $metrix.system("app.locale"));
 	await refresh();
 }
 async function event(name, payload) {
+	if (name === "system" && payload?.type === "notification.click" && payload.tag) await openNotification(payload.tag);
 	if (name === "inboxchange" || name === "subscription") await refresh();
 	if (name === "panel" && !payload?.open) closePanel();
 }

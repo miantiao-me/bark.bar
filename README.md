@@ -31,7 +31,15 @@ curl "$INBOX_WEBHOOK" --data-urlencode 'group=Home' --data-urlencode 'body=Front
 
 The inbox accepts [Bark-style POST requests](https://github.com/Finb/Bark/blob/master/docs/en-us/tutorial.md) without a device key. To notify your iPhone as well, send a separate request to Bark. The dashboard has no access to your iPhone's notification history.
 
+## System notifications
+
+On Windows 10 and later, macOS and Linux, Bark shows system notifications by default. Click a notification to open the message and mark it as read. If several messages arrive together, the notification shows their count and the latest one's group, title and preview. Passive messages are excluded. Connecting an inbox or browsing history won't trigger alerts.
+
+Turn off **System notifications** in Bark's dashboard settings to hide previews on your desktop or lock screen. The unread count and notch still work.
+
 ## Read your messages
+
+Press **Cmd/Ctrl + R** to refresh. When a message is selected, **Cmd/Ctrl + Y** switches between the pager and history.
 
 | Grouped messages                                                                                                                                                                                                                    | Expanded notch                                                                                                  |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -59,6 +67,7 @@ Include a nonempty `body` or `markdown` field. All other fields are optional. JS
 
 ## Missing a notification?
 
+- **The unread count changes but no alert appears.** Check **System notifications** in Bark and allow notifications for Metrix.Bar in your system settings. Check Focus assist on Windows 10. Test with a new message without `level=passive`. On Linux, opening a message from a notification requires a desktop that supports notification actions.
 - **Nothing arrived.** Check for the delivery in Metrix.Bar's Inbox. Confirm that Bark has access to the right inbox, receiving is active and the message has content. GET push URLs aren't supported.
 - **Older messages are missing.** Click the dial, clear the group filter and scroll down. If the dial is inactive, press **Load older messages** when available. Bark checks the latest 30 Webhooks up to 64 KiB across your selected inboxes and loads 30 more at a time. It skips unrelated payloads. Counts and activity reflect loaded messages.
 

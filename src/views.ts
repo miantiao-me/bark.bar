@@ -226,7 +226,19 @@ export function view(reader: Reader) {
       tooltip: "Bark",
       error: ["failed", "partial"].includes(s.status) ? info : undefined,
     },
-    panel,
+    panel: {
+      ...panel,
+      props: {
+        ...panel.props,
+        preferredWidth: s.archive ? 756 : 400,
+        preferredHeight: enclosure.height,
+        resizable: false,
+        shortcuts: {
+          "CmdOrCtrl+R": s.refresh,
+          ...(selected ? { "CmdOrCtrl+Y": s.toggleArchive } : {}),
+        },
+      },
+    },
     notch: notch(),
   };
 }

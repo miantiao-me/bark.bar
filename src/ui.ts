@@ -1,4 +1,4 @@
-import type { Message } from "./bark.ts";
+import { groupLabel, type Message } from "./bark.ts";
 import type { Reader } from "./reader.ts";
 
 type Props = Record<string, unknown>;
@@ -106,8 +106,7 @@ function clock(time: number, today: string) {
 
 export function screen(s: Reader) {
   const t = (en: string, cn: string) => (s.zh ? cn : en);
-  const label = (m: Message) =>
-    m.group ? (s.multiple ? m.boxName + " / " : "") + m.group : m.boxName;
+  const label = (m: Message) => groupLabel(m, !!s.multiple);
   const now = Date.now();
   const more = s.history !== "end";
   const loading = s.history === "loading";
@@ -131,7 +130,7 @@ export function screen(s: Reader) {
     ? 336 + Math.min(3, Math.ceil(s.groups.length / 2)) * 84 + (s.status === "ready" ? 0 : 25)
     : 277;
   const enclosure = {
-    theme: "dark",
+    theme: "vantablack",
     height,
     shrink: 0,
     padding: [11, 16, 16, 16],

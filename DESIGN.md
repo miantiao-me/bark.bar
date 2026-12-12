@@ -1,10 +1,14 @@
 # Bark
 
+Keep the pager on a transparent flyout with a frameless window option. Preserve the dark enclosure and fixed key sizes. The dial opens history. Cmd/Ctrl+Y toggles the same view and Cmd/Ctrl+R refreshes the inbox.
+
 ## What needs attention?
 
 Opening the pager shows the highest-priority unread message. Within each level, newer messages come first. A preview stays unread until the reader selects the message, marks it or copies it. The tray shows an icon and the unread count. The notch follows arrivals independently of the open message. Connecting an inbox never announces its existing messages. Passive pushes stay quiet.
 
 The [Nothing OS reference](https://artifact.cafe/a/nothing-os-dot-matrix-tasteboard-pyb87i) informs the black display, matte #1B1B1D case, white LEDs and #D71921 priority lamp in both themes. The wordmark and count use a 5 × 7 dot grid. The red lamp signals an urgent or time-sensitive unread message. Pressed keys travel 1.5 DIP.
+
+System notifications default to on and use the same new arrivals as the notch. Send one notification per refresh with the number of eligible messages and the newest eligible message's plain-text preview. Use its inbox and sequence as the tag. A click opens the panel and selects that message, clearing a conflicting filter. Retire notifications on read, removal, loss of access or opt-out. Keep at most 30 pending notifications because the host retains dismissed notifications against its limit of 64.
 
 ## Was it a single alert or a burst?
 

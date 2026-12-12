@@ -1,4 +1,4 @@
-<bar protocol-version="0" min-app-version="0.4.7" material="transparent" id="bark" title="Bark" version="0.4.0"
+<bar protocol-version="0" min-app-version="0.4.7" open-mode="flyout" window-style="frameless" material="transparent" id="bark" title="Bark" version="0.5.0"
   category="productivity" icon="ri:broadcast-line" notch="true" refresh="5m"
   description="Read Bark notifications by group, preview urgent alerts and browse Markdown reports."
   homepage="https://github.com/miantiao-me/bark.bar" license="Apache-2.0">
@@ -6,6 +6,12 @@
   <permissions>
     <inbox access="read" />
   </permissions>
+  <inputs>
+    <input name="notify" type="bool" label="System notifications" default="true"
+      help="Show the group, title and message preview for new pushes except passive ones.">
+      <locale lang="zh-Hans" label="系统通知" help="收到非静默消息时，显示分组、标题和正文摘要。" />
+    </input>
+  </inputs>
   <docs>1. In dashboard settings, choose a Plus inbox and copy its private Webhook URL from Inbox.
 2. POST JSON or form data to that URL. Try {"group":"Builds","markdown":"**Build #482** passed"}.
 3. Click the unread dial to see all messages. Press a group key to filter them.
@@ -13,7 +19,7 @@
 2. 向该地址 POST JSON 或表单。可以试试 {"group":"应用部署","markdown":"**构建 #482** 已通过"}。
 3. 点击未读灯环查看全部消息，按分组键筛选。</locale>
   </docs>
-  <script apis="app clipboard localStorage"><![CDATA[
+  <script apis="app clipboard localStorage notification"><![CDATA[
 __WORKER__
 ]]></script>
 </bar>

@@ -94,6 +94,10 @@ export function groupKey(m: Message) {
   return JSON.stringify([m.box, m.group]);
 }
 
+export function groupLabel(m: Message, multiple: boolean) {
+  return m.group ? (multiple ? m.boxName + " / " : "") + m.group : m.boxName;
+}
+
 export type Group = { key: string; items: Message[]; lead: Message; unread: number };
 
 export function threads(
