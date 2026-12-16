@@ -63,6 +63,8 @@ export function view(reader: Reader) {
           width: 108,
           height: 108,
           radius: 54,
+          borderWidth: 1,
+          borderColor: "#00000000",
           shrink: 0,
           disabled: !selected,
           ...(selected
@@ -72,10 +74,10 @@ export function view(reader: Reader) {
                 cursor: "pointer",
                 onClick: s.toggleArchive,
                 hover: { background: "#161618" },
-                focusVisible: { background: "#242426" },
+                focusVisible: { background: "#242426", borderColor: "#FFFFFF" },
                 pressed: { opacity: 0.72 },
               }
-            : {}),
+            : { opacity: 0.45 }),
         },
         dial("glyph", bins, count),
         ui.text(t("UNREAD", "未读"), {
@@ -110,12 +112,27 @@ export function view(reader: Reader) {
               singleLine: false,
               wrap: true,
             }),
-            (s.status === "setup" || s.more) &&
+            (s.status === "setup" || s.status === "failed" || s.more) &&
               ui.key(
-                s.more ? "browse-older" : "bind",
-                s.more ? s.older : () => $metrix.settings.open({ section: "inbox" }),
-                { radius: 21, height: 36, disabled: s.loading },
-                ui.text(s.more ? s.olderLabel : t("Choose inbox", "选择收件箱")),
+                s.more ? "browse-older" : s.status === "failed" ? "retry" : "bind",
+                s.more
+                  ? s.older
+                  : s.status === "failed"
+                    ? refresh
+                    : () => $metrix.settings.open({ section: "inbox" }),
+                {
+                  radius: 21,
+                  height: 36,
+                  paddingX: 14,
+                  disabled: s.status === "failed" ? refreshing : s.loading,
+                },
+                ui.text(
+                  s.more
+                    ? s.olderLabel
+                    : s.status === "failed"
+                      ? t("Retry", "重试")
+                      : t("Choose inbox", "选择收件箱"),
+                ),
               ),
             !s.more &&
               s.status === "ready" &&
@@ -226,10 +243,13 @@ export function view(reader: Reader) {
 
   const header = ui.row(
     ui.header,
-    wordmark,
-    ui.spacer(),
-    grille,
-    ui.spacer(),
+    ui.row(
+      { grow: 1, minWidth: 0, height: 36, dragWindow: true },
+      wordmark,
+      ui.spacer(),
+      grille,
+      ui.spacer(),
+    ),
     ui.button("refresh-line", t("Refresh", "刷新"), refresh, refreshing),
   );
   const receiver = ui.h(
@@ -265,16 +285,16 @@ export function view(reader: Reader) {
       {
         theme: "vantablack",
         background: "transparent",
-        tw: "flex-row items-center",
-        gap: 14,
-        padding: 8,
         fillWidth: true,
       },
-      dial("notch-dial", bins, count, true),
-      m
-        ? ui.h("Column", { grow: 1, minWidth: 0 }, readout(s, m, true))
-        : ui.text(info, { grow: 1 }),
-      m && copy(m, false),
+      ui.row(
+        { gap: 14, padding: 8, fillWidth: true },
+        dial("notch-dial", bins, count, true),
+        m
+          ? ui.h("Column", { grow: 1, minWidth: 0 }, readout(s, m, true))
+          : ui.text(info, { grow: 1 }),
+        m && copy(m, false),
+      ),
     );
     return {
       minimal: ui.lamp(urgent, count ? "#FFFFFF" : "#737378"),
@@ -303,6 +323,7 @@ export function view(reader: Reader) {
         shortcuts: {
           "CmdOrCtrl+R": refresh,
           ...(selected ? { "CmdOrCtrl+Y": s.toggleArchive } : {}),
+          ...(s.archive ? { Escape: s.toggleArchive } : {}),
         },
       },
     },

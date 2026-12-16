@@ -75,4 +75,4 @@ Include a nonempty `body` or `markdown` field. All other fields are optional. JS
 
 Keep your Webhook URL private. Bark can read messages in every inbox you select, so a dedicated inbox is recommended. Metrix.Bar stores deliveries. The dashboard stores only read IDs locally, displays Markdown images as links and skips remote notification icons. It writes to the clipboard only when you click copy. Remember that the expanded notch can show message content during screen sharing.
 
-[Apache-2.0 license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+[Apache-2.0 license](LICENSE)

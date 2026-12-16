@@ -53,7 +53,7 @@ export function key(key: string, onClick: () => void, props: Props, content: unk
   return h(
     "ButtonBase",
     {
-      ...(props.disabled ? keySurface : keycap),
+      ...(props.disabled ? { ...keySurface, opacity: 0.45 } : keycap),
       ...center,
       key,
       onClick,

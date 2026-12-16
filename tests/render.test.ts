@@ -19,8 +19,38 @@ function find(node: Node, key: string): Node | undefined {
   }
 }
 
-async function setup() {
-  const storage = new Map<string, string>();
+function walk(node: Node, visit: (node: Node) => void) {
+  visit(node);
+  for (const child of node.children ?? []) walk(child as Node, visit);
+}
+
+function assertUiContract(root: Node) {
+  walk(root, (node) => {
+    assert.equal(node.props.tw, undefined, `unexpected tw on ${node.type}`);
+    if (node.type !== "ButtonBase") return;
+    if (node.props.disabled) {
+      assert.equal(typeof node.props.opacity, "number");
+      assert.ok((node.props.opacity as number) < 1);
+      assert.equal(node.props.hover, undefined);
+      assert.equal(node.props.pressed, undefined);
+    } else {
+      const focusVisible = node.props.focusVisible as Record<string, unknown> | undefined;
+      assert.ok(focusVisible && typeof focusVisible.borderColor === "string");
+      assert.ok(node.props.hover);
+      assert.ok(node.props.pressed);
+    }
+  });
+}
+
+async function setup(options?: {
+  locale?: string | (() => Promise<string>);
+  localeSupported?: boolean;
+  navigatorLanguage?: string;
+  initialStorage?: Record<string, string>;
+  storageThrowOnGet?: boolean;
+  storageThrowOnSet?: boolean;
+}) {
+  const storage = new Map<string, string>(Object.entries(options?.initialStorage ?? {}));
   const alerts: { title: string; body: string; tag: string }[] = [];
   vi.stubGlobal(
     "Notification",
@@ -36,16 +66,22 @@ async function setup() {
       }
     },
   );
+  if (options?.navigatorLanguage !== undefined) {
+    vi.stubGlobal("navigator", { language: options.navigatorLanguage });
+  }
   const list = [entry(2), entry(1)];
   const read = vi.fn<Inbox["read"]>(async (_box: string, n: number) =>
     new TextEncoder().encode(
       "body=message" + n + "&level=" + (n === 1 ? "critical" : n === 4 ? "passive" : "active"),
     ),
   );
+  const locale = options?.locale ?? "zh-Hans";
   const host = {
     platform: "darwin",
-    system: async () => "zh-Hans",
-    caniuse: vi.fn<typeof $metrix.caniuse>(async () => true),
+    system: typeof locale === "function" ? locale : async () => locale,
+    caniuse: vi.fn<typeof $metrix.caniuse>(async (name: string) =>
+      name === "app.locale" ? (options?.localeSupported ?? true) : true,
+    ),
     subscription: () => "plus",
     inbox: { boxes: async () => [box], list: async () => list, read },
     panel: { open: vi.fn<typeof $metrix.panel.open>().mockResolvedValue(undefined) },
@@ -54,8 +90,14 @@ async function setup() {
   };
   vi.stubGlobal("$metrix", host);
   vi.stubGlobal("localStorage", {
-    getItem: (k: string) => storage.get(k),
-    setItem: (k: string, v: string) => storage.set(k, v),
+    getItem: (k: string) => {
+      if (options?.storageThrowOnGet) throw new Error("Denied");
+      return storage.get(k);
+    },
+    setItem: (k: string, v: string) => {
+      if (options?.storageThrowOnSet) throw new Error("Quota");
+      storage.set(k, v);
+    },
   });
   const app = await import("../src/index.ts");
   await app.scheduled({ reason: "initial" });
@@ -532,4 +574,144 @@ test("repeated refresh clicks share a single inbox load", async () => {
   host.caniuse.mockClear();
   await Promise.all([click("refresh-line"), click("refresh-line")]);
   assert.equal(host.caniuse.mock.calls.length, 1);
+});
+
+test("English locale, underscore zh_CN and app.locale fallback resolve cleanly", async () => {
+  const en = await setup({ locale: "en-US" });
+  assert.match(JSON.stringify(en.app.render().panel), /Urgent/);
+  assert.doesNotMatch(JSON.stringify(en.app.render().panel), /紧急通知/);
+  vi.resetModules();
+
+  const underscore = await setup({ locale: "zh_CN" });
+  assert.match(JSON.stringify(underscore.app.render().panel), /紧急通知/);
+  vi.resetModules();
+
+  const rejected = await setup({
+    locale: async () => {
+      throw new Error("Unavailable");
+    },
+    navigatorLanguage: "zh_SG",
+  });
+  assert.match(JSON.stringify(rejected.app.render().panel), /紧急通知/);
+  vi.resetModules();
+
+  const unsupported = await setup({
+    localeSupported: false,
+    navigatorLanguage: "en-GB",
+  });
+  assert.match(JSON.stringify(unsupported.app.render().panel), /Urgent/);
+});
+
+test("frameless headers drag only outside buttons and Escape closes history", async () => {
+  const { app, click } = await setup();
+  const initialShortcuts = app.render().panel.props.shortcuts as Record<string, () => void>;
+  assert.equal(initialShortcuts.Escape, undefined);
+
+  await click("toggle-history");
+  const expanded = app.render().panel;
+  const dragZones: Node[] = [];
+  walk(expanded, (node) => {
+    if (node.props.dragWindow === true) dragZones.push(node);
+  });
+  assert.equal(dragZones.length, 2);
+  for (const zone of dragZones) {
+    walk(zone, (node) => {
+      assert.notEqual(node.type, "ButtonBase");
+    });
+  }
+
+  const expandedShortcuts = expanded.props.shortcuts as Record<string, () => void>;
+  assert.equal(typeof expandedShortcuts.Escape, "function");
+  expandedShortcuts.Escape();
+  assert.ok(!find(app.render().panel, "history"));
+  assert.equal((app.render().panel.props.shortcuts as Record<string, unknown>).Escape, undefined);
+});
+
+test("failed inbox load shows an in-place retry button that recovers", async () => {
+  const { app, host, click } = await setup({ locale: "en-US" });
+  host.inbox.boxes = async () => {
+    throw new Error("Network");
+  };
+  await app.event("inboxchange");
+  const failed = app.render().panel;
+  assert.ok(find(failed, "retry"));
+  assert.match(JSON.stringify(failed), /Retry/);
+  assertUiContract(failed);
+
+  host.inbox.boxes = async () => [box];
+  await click("retry");
+  assert.ok(find(app.render().panel, "read-main:1"));
+});
+
+test("lifecycle stop withdraws pending notifications and discards in-flight refreshes", async () => {
+  const { app, alerts, host, list } = await setup();
+  list.unshift(entry(3));
+  await app.event("inboxchange");
+  assert.equal(alerts.length, 1);
+
+  let release!: () => void;
+  host.inbox.boxes = () =>
+    new Promise((resolve) => {
+      release = () => resolve([box]);
+    });
+  list.unshift(entry(4));
+  const pending = app.event("inboxchange");
+  await Promise.resolve();
+  await app.event("lifecycle", { type: "stop" });
+  assert.equal(alerts.length, 0);
+  release();
+  await pending;
+  assert.equal(alerts.length, 0);
+});
+
+test("localStorage errors degrade gracefully and read set trims beyond 500 IDs", async () => {
+  const failing = await setup({
+    locale: "en-US",
+    storageThrowOnGet: true,
+    storageThrowOnSet: true,
+  });
+  await failing.click("check-line");
+  assert.deepEqual(failing.host.toast.mock.calls, [["Couldn’t save read status"]]);
+  vi.resetModules();
+
+  const staleIds = Array.from({ length: 500 }, (_, i) => "old:" + i);
+  const { storage, click } = await setup({
+    initialStorage: { read: JSON.stringify(staleIds) },
+  });
+  await click("check-line");
+  assert.deepEqual(JSON.parse(storage.get("read") ?? "[]"), ["main:1"]);
+});
+
+test("UI contract holds across receiver, history, notch, code button and loading older states", async () => {
+  const { app, host, list, click } = await setup();
+  for (let i = 3; i <= 35; i++) list.unshift(entry(i));
+  host.inbox.read.mockImplementation(async (_, seq) =>
+    new TextEncoder().encode(
+      seq === 35 ? "title=Login&body=Verification+code:+123456&level=critical" : "body=msg" + seq,
+    ),
+  );
+  await app.event("inboxchange");
+  await click("toggle-history");
+
+  const populated = app.render();
+  assertUiContract(populated.panel);
+  assertUiContract(populated.notch!.expanded);
+
+  // Inspect disabled older button while loading.
+  let releaseOlder!: () => void;
+  host.inbox.boxes = () =>
+    new Promise((resolve) => {
+      releaseOlder = () => resolve([box]);
+    });
+  const loadingOlder = click("older");
+  await Promise.resolve();
+  const loadingTree = app.render().panel;
+  const olderBtn = find(loadingTree, "older")!;
+  assert.equal(olderBtn.props.disabled, true);
+  assert.equal(olderBtn.props.opacity, 0.45);
+  assert.equal(olderBtn.props.hover, undefined);
+  assert.equal(olderBtn.props.pressed, undefined);
+  assertUiContract(loadingTree);
+  releaseOlder();
+  await loadingOlder;
 });

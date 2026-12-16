@@ -1,8 +1,0 @@
-Remix Icon 4.8.0 by Remix Design
-
-Metrix.Bar loads the ri:* icons by name through Iconify. The preview
-screenshots use the same icon set. Iconify lists this version under
-the Apache License, Version 2.0 (see LICENSE).
-
-https://github.com/iconify/icon-sets/blob/master/json/ri.json
-https://github.com/cyberalien/RemixIcon/blob/master/License

@@ -1,4 +1,4 @@
-<bar protocol-version="0" min-app-version="0.4.7" open-mode="flyout" window-style="frameless" material="transparent" id="bark" title="Bark" version="0.6.0"
+<bar protocol-version="0" min-app-version="0.4.7" open-mode="flyout" window-style="frameless" material="transparent" id="bark" title="Bark" version="0.6.1"
   category="productivity" icon="ri:broadcast-line" notch="true" refresh="5m"
   description="Read Bark notifications by group, preview urgent alerts and browse Markdown reports."
   homepage="https://github.com/miantiao-me/bark.bar" license="Apache-2.0">

@@ -70,12 +70,15 @@ export function timeline(s: ui.Screen) {
           { paddingX: 13, height: 28, radius: 15 },
           ui.text(t("All", "全部"), { fontSize: 12 }),
         ),
-      ui.text(filter ? s.label(filter.lead) : t("All messages", "全部消息"), {
-        fontSize: 16,
-        fontWeight: 600,
-        grow: 1,
-      }),
-      ui.text(String(feed.length) + (more && !filter ? "+" : ""), ui.mono),
+      ui.row(
+        { grow: 1, minWidth: 0, height: 36, dragWindow: true },
+        ui.text(filter ? s.label(filter.lead) : t("All messages", "全部消息"), {
+          fontSize: 16,
+          fontWeight: 600,
+          grow: 1,
+        }),
+        ui.text(String(feed.length) + (more && !filter ? "+" : ""), ui.mono),
+      ),
       ui.key(
         "close-history",
         s.toggleArchive,
@@ -112,16 +115,20 @@ export function timeline(s: ui.Screen) {
                 height: 40,
                 fillWidth: true,
                 radius: 12,
+                borderWidth: 1,
+                borderColor: "#00000000",
                 ...ui.center,
                 label: s.olderLabel,
                 disabled: loading,
-                ...(!loading && {
-                  cursor: "pointer",
-                  hover: { background: "#232325" },
-                  pressed: { background: "#3D3D41" },
-                  focusVisible: { background: "#333336" },
-                  onClick: s.older,
-                }),
+                ...(loading
+                  ? { opacity: 0.45 }
+                  : {
+                      cursor: "pointer",
+                      hover: { background: "#232325" },
+                      pressed: { background: "#3D3D41" },
+                      focusVisible: { background: "#333336", borderColor: "#FFFFFF" },
+                      onClick: s.older,
+                    }),
               },
               ui.text(s.olderLabel, { textColor: ui.muted, fontSize: 12 }),
             ),

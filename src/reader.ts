@@ -82,7 +82,7 @@ export async function openNotification(id: string) {
 }
 
 export function initialize(locale: string) {
-  zh = /^zh(?:$|-(?:hans|cn|sg)(?:-|$))/i.test(locale);
+  zh = /^zh(?:$|[-_](?:hans|cn|sg)(?:[-_]|$))/i.test(locale);
   try {
     read = new Set(JSON.parse(localStorage.getItem("read") || "[]"));
   } catch {
@@ -92,6 +92,12 @@ export function initialize(locale: string) {
 
 export function closePanel() {
   reading = {};
+}
+
+export function stop() {
+  generation++;
+  clearAlerts();
+  closePanel();
 }
 
 function reset(status: Unavailable) {

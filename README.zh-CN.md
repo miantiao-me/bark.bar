@@ -75,4 +75,4 @@ curl "$INBOX_WEBHOOK" --data-urlencode 'group=智能家居' --data-urlencode 'bo
 
 请保管好 Webhook 地址。绑定收件箱会授予看板只读权限，建议为 Bark 单独使用一个收件箱。消息由 Metrix.Bar 保存，看板仅在本机保存已读标识。推送中的图片以链接显示，远程图标不会下载。只有点击复制时才会写入剪贴板。共享屏幕时，展开的刘海可能显示消息正文。
 
-[Apache-2.0 许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.txt)
+[Apache-2.0 许可证](LICENSE)

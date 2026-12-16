@@ -1,4 +1,4 @@
-<bar protocol-version="0" min-app-version="0.4.7" open-mode="flyout" window-style="frameless" material="transparent" id="bark" title="Bark" version="0.6.0"
+<bar protocol-version="0" min-app-version="0.4.7" open-mode="flyout" window-style="frameless" material="transparent" id="bark" title="Bark" version="0.6.1"
   category="productivity" icon="ri:broadcast-line" notch="true" refresh="5m"
   description="Read Bark notifications by group, preview urgent alerts and browse Markdown reports."
   homepage="https://github.com/miantiao-me/bark.bar" license="Apache-2.0">
@@ -223,7 +223,7 @@ async function openNotification(id) {
 	s.select(message);
 }
 function initialize(locale) {
-	zh = /^zh(?:$|-(?:hans|cn|sg)(?:-|$))/i.test(locale);
+	zh = /^zh(?:$|[-_](?:hans|cn|sg)(?:[-_]|$))/i.test(locale);
 	try {
 		read = new Set(JSON.parse(localStorage.getItem("read") || "[]"));
 	} catch {
@@ -232,6 +232,11 @@ function initialize(locale) {
 }
 function closePanel() {
 	reading = {};
+}
+function stop() {
+	generation++;
+	clearAlerts();
+	closePanel();
 }
 function reset(status) {
 	clearAlerts();
@@ -465,7 +470,10 @@ var header = {
 };
 function key(key, onClick, props, content) {
 	return h("ButtonBase", {
-		...props.disabled ? keySurface : keycap,
+		...props.disabled ? {
+			...keySurface,
+			opacity: .45
+		} : keycap,
 		...center,
 		key,
 		onClick,
@@ -606,11 +614,16 @@ function timeline(s) {
 		paddingX: 13,
 		height: 28,
 		radius: 15
-	}, text(t("All", "全部"), { fontSize: 12 })), text(filter ? s.label(filter.lead) : t("All messages", "全部消息"), {
+	}, text(t("All", "全部"), { fontSize: 12 })), row({
+		grow: 1,
+		minWidth: 0,
+		height: 36,
+		dragWindow: true
+	}, text(filter ? s.label(filter.lead) : t("All messages", "全部消息"), {
 		fontSize: 16,
 		fontWeight: 600,
 		grow: 1
-	}), text(String(feed.length) + (more && !filter ? "+" : ""), mono), key("close-history", s.toggleArchive, {
+	}), text(String(feed.length) + (more && !filter ? "+" : ""), mono)), key("close-history", s.toggleArchive, {
 		width: 32,
 		height: 32,
 		radius: 17,
@@ -650,14 +663,19 @@ function timeline(s) {
 		height: 40,
 		fillWidth: true,
 		radius: 12,
+		borderWidth: 1,
+		borderColor: "#00000000",
 		...center,
 		label: s.olderLabel,
 		disabled: loading,
-		...!loading && {
+		...loading ? { opacity: .45 } : {
 			cursor: "pointer",
 			hover: { background: "#232325" },
 			pressed: { background: "#3D3D41" },
-			focusVisible: { background: "#333336" },
+			focusVisible: {
+				background: "#333336",
+				borderColor: "#FFFFFF"
+			},
 			onClick: s.older
 		}
 	}, text(s.olderLabel, {
@@ -955,8 +973,13 @@ function readout(s, m, compact = false) {
 		tooltip: t("Copy code", "复制验证码"),
 		cursor: "pointer",
 		radius: 6,
+		borderWidth: 1,
+		borderColor: "#00000000",
 		hover: { background: "#242426" },
-		focusVisible: { background: "#333336" },
+		focusVisible: {
+			background: "#333336",
+			borderColor: "#FFFFFF"
+		},
 		pressed: { opacity: .7 },
 		onClick: () => s.copy({
 			...m,
@@ -1030,6 +1053,8 @@ function view(reader) {
 		width: 108,
 		height: 108,
 		radius: 54,
+		borderWidth: 1,
+		borderColor: "#00000000",
 		shrink: 0,
 		disabled: !selected,
 		...selected ? {
@@ -1038,9 +1063,12 @@ function view(reader) {
 			cursor: "pointer",
 			onClick: s.toggleArchive,
 			hover: { background: "#161618" },
-			focusVisible: { background: "#242426" },
+			focusVisible: {
+				background: "#242426",
+				borderColor: "#FFFFFF"
+			},
 			pressed: { opacity: .72 }
-		} : {}
+		} : { opacity: .45 }
 	}, dial("glyph", bins, count), text(t("UNREAD", "未读"), {
 		...mono,
 		absolute: true,
@@ -1065,11 +1093,12 @@ function view(reader) {
 		fontWeight: 600,
 		singleLine: false,
 		wrap: true
-	}), (s.status === "setup" || s.more) && key(s.more ? "browse-older" : "bind", s.more ? s.older : () => $metrix.settings.open({ section: "inbox" }), {
+	}), (s.status === "setup" || s.status === "failed" || s.more) && key(s.more ? "browse-older" : s.status === "failed" ? "retry" : "bind", s.more ? s.older : s.status === "failed" ? refresh : () => $metrix.settings.open({ section: "inbox" }), {
 		radius: 21,
 		height: 36,
-		disabled: s.loading
-	}, text(s.more ? s.olderLabel : t("Choose inbox", "选择收件箱"))), !s.more && s.status === "ready" && text(t("Send a Bark push to your Inbox Webhook.", "向收件箱 Webhook 发送 Bark 推送。"), {
+		paddingX: 14,
+		disabled: s.status === "failed" ? refreshing : s.loading
+	}, text(s.more ? s.olderLabel : s.status === "failed" ? t("Retry", "重试") : t("Choose inbox", "选择收件箱"))), !s.more && s.status === "ready" && text(t("Send a Bark push to your Inbox Webhook.", "向收件箱 Webhook 发送 Bark 推送。"), {
 		textColor: "#B6B6BB",
 		singleLine: false,
 		wrap: true
@@ -1139,7 +1168,12 @@ function view(reader) {
 			$metrix.invalidate();
 		}
 	}
-	const header$1 = row(header, wordmark, spacer(), grille, spacer(), button("refresh-line", t("Refresh", "刷新"), refresh, refreshing));
+	const header$1 = row(header, row({
+		grow: 1,
+		minWidth: 0,
+		height: 36,
+		dragWindow: true
+	}, wordmark, spacer(), grille, spacer()), button("refresh-line", t("Refresh", "刷新"), refresh, refreshing));
 	const receiver = h("Themed", {
 		...enclosure,
 		width: 400,
@@ -1169,14 +1203,15 @@ function view(reader) {
 		const expanded = h("Themed", {
 			theme: "vantablack",
 			background: "transparent",
-			tw: "flex-row items-center",
+			fillWidth: true
+		}, row({
 			gap: 14,
 			padding: 8,
 			fillWidth: true
 		}, dial("notch-dial", bins, count, true), m ? h("Column", {
 			grow: 1,
 			minWidth: 0
-		}, readout(s, m, true)) : text(info, { grow: 1 }), m && copy(m, false));
+		}, readout(s, m, true)) : text(info, { grow: 1 }), m && copy(m, false)));
 		return {
 			minimal: lamp(urgent, count ? "#FFFFFF" : "#737378"),
 			compact: {
@@ -1206,7 +1241,8 @@ function view(reader) {
 				resizable: false,
 				shortcuts: {
 					"CmdOrCtrl+R": refresh,
-					...selected ? { "CmdOrCtrl+Y": s.toggleArchive } : {}
+					...selected ? { "CmdOrCtrl+Y": s.toggleArchive } : {},
+					...s.archive ? { Escape: s.toggleArchive } : {}
 				}
 			}
 		},
@@ -1214,12 +1250,21 @@ function view(reader) {
 	};
 }
 // src/index.ts
+async function detectLocale() {
+	const fallback = typeof navigator === "object" && typeof navigator.language === "string" ? navigator.language : "";
+	if (!await $metrix.caniuse("app.locale").catch(() => false)) return fallback;
+	return $metrix.system("app.locale").catch(() => fallback);
+}
 async function scheduled(env) {
 	if (env.inputs) setNotifications(env.inputs.notify !== false);
-	if (env.reason === "initial") initialize(await $metrix.system("app.locale"));
+	if (env.reason === "initial") initialize(await detectLocale());
 	await refresh();
 }
 async function event(name, payload) {
+	if (name === "lifecycle" && payload?.type === "stop") {
+		stop();
+		return;
+	}
 	if (name === "system" && payload?.type === "notification.click" && payload.tag) await openNotification(payload.tag);
 	if (name === "inboxchange" || name === "subscription") await refresh();
 	if (name === "panel" && !payload?.open) closePanel();
